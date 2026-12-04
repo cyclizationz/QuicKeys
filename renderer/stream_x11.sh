@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Capture a dedicated guest X11 display and send MPEG-TS/H.264 to the private client.
+set -euo pipefail
+peer=${1:?Usage: stream_x11.sh CLIENT_PRIVATE_IPV4}
+port=${VIDEO_PORT:-5004}
+rate=${VIDEO_KBPS:-12000}
+encoder=${ENCODER:-h264_nvenc}
+case "$encoder" in
+    h264_nvenc) options=(-preset p2 -tune ull -rc cbr -zerolatency 1 -rc-lookahead 0) ;;
+    libx264) options=(-preset ultrafast -tune zerolatency) ;;
+    *) echo "Choose h264_nvenc or libx264" >&2; exit 2 ;;
+esac
+exec ffmpeg -hide_banner -f x11grab -draw_mouse 0 -framerate 60 \
+  -video_size "${CAPTURE_SIZE:-1920x1080}" -i "${DISPLAY:?Set the guest X11 display}+0,0" \
+  -an -pix_fmt yuv420p -c:v "$encoder" "${options[@]}" -bf 0 -g 60 \
+  -b:v "${rate}k" -maxrate "${rate}k" -bufsize "$((rate / 4))k" \
+  -muxdelay 0 -muxpreload 0 -mpegts_flags +resend_headers -f mpegts \
+  "udp://${peer}:${port}?pkt_size=1316"

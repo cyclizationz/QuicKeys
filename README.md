@@ -10,6 +10,6 @@ See **INSTALL.md** for setup. TL;DR:
 4) Drive input with `client/client.py` (UDP) and `client/quic_snapshots.py` (QUIC).
 
 
-## Real-time keyboard response
+## Remote camera control and keyboard response
 
-[English report (PDF)](docs/keyboard-response-rt.pdf) · [Two-laptop experiment](docs/keyboard-response-rt.md) · [Per-edge traces](results_rtos/guest-auxtimes.csv.gz)
+[English report (PDF)](docs/keyboard-response-rt.pdf) · [Sponza renderer and WAN runbook](docs/keyboard-response-rt.md) · [Per-edge traces](results_rtos/guest-auxtimes.csv.gz)

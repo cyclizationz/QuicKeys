@@ -1,8 +1,8 @@
-# QuicKeys guest response and two-laptop experiment
+# QuicKeys camera control, Sponza rendering and WAN experiments
 
-[Read the four-page English report](keyboard-response-rt.pdf) · [LaTeX source](keyboard-response-rt.tex) · [Per-edge measurements](../results_rtos/guest-auxtimes.csv.gz)
+[Read the English report and architecture diagram](keyboard-response-rt.pdf) · [LaTeX source](keyboard-response-rt.tex) · [Per-edge measurements](../results_rtos/guest-auxtimes.csv.gz)
 
-The measured loopback burst p95 was 13.427 ms with an 8 ms endpoint and 1.624 ms with a 1 ms endpoint. Both tests required a Linux guest to confirm each press and release. The procedure below measures the same boundary across two laptops. No two-laptop or game-frame results have been collected.
+The measured loopback burst p95 was 13.427 ms with an 8 ms endpoint and 1.624 ms with a 1 ms endpoint. Both tests required a Linux guest to confirm each press and release. The procedure below measures the same boundary across two laptops. These local TCG numbers precede the render workload. WAN and GPU-load comparisons are pending.
 
 ## Laptop B — run the guest and daemon
 
@@ -34,7 +34,52 @@ sudo ./guest_key_ack /dev/input/eventN /dev/ttyS1
 
 Replace `eventN` with the USB keyboard's event node. Keep the guest observer running. The QEMU ACK socket on B listens only on loopback.
 
-## Laptop A — send and time the test
+## Render-server workload
+
+Three processes own distinct parts of the experiment. On **A**, a focused window or replay sends camera edges, and a decoder shows return video. On **B's host**, the QuicKeys daemon drives the patched USB keyboard. In **B's graphics-enabled Linux guest**, Blender runs the Sponza viewport, FFmpeg captures its dedicated X11 display, and a separate evdev reader confirms timing trials. The evdev reader does not grab the keyboard. Only use test machines on a private LAN/VPN.
+
+**GPU prerequisite.** The default launcher is an input-only VM. Use an already configured KVM guest with GPU acceleration and an encoder visible inside the guest. An existing VFIO assignment can be passed as `GPU_PCI=0000:BB:DD.F GUEST_CPUS=4 GUEST_RAM_MB=8192` to the launcher. Substitute the real assigned graphics function. If your VM requires a particular machine type, firmware or extra PCI functions, keep its working GPU configuration and add QuicKeys' patched keyboard, chardev and guest ACK serial port from `scripts/run_qemu.sh`. Verify the GPU driving the guest X11 screen is the one intended for this experiment. A cloud GPU VM without control of its virtual keyboard can validate rendering only and belongs in a separate deployment cohort.
+
+**Start the scene inside B's guest.** Use Blender 5.0.x and an X11 session set to 1920×1080. Fetching the pinned original also retrieves its attribution metadata. The glTF, buffer and textures stay outside the checkout.
+
+```bash
+python3 renderer/fetch_sponza.py "$HOME/quickeys-assets/Sponza"
+blender --factory-startup -W --python-exit-code 1 \
+  --python renderer/sponza_view.py -- "$HOME/quickeys-assets/Sponza/glTF/Sponza.gltf"
+```
+
+The initial view is down the atrium. WASD moves, Q/E turns and R resets the pose. The point light moves continuously. Keep this window focused in the guest. From another terminal in the same guest X11 session, send the display to A. Set `DISPLAY` to the dedicated guest screen. Physical scanout and game-frame instrumentation are outside this protocol.
+
+```bash
+# B guest; substitute A's reachable private IPv4 address.
+VIDEO_KBPS=12000 VIDEO_PORT=5004 renderer/stream_x11.sh CLIENT_PRIVATE_IP
+```
+
+On A, start the decoder and the keyboard client from separate terminals. Place the keyboard window next to the video and keep it focused. The camera client handles only the listed movement/reset keys and sends releases when focus leaves.
+
+```bash
+# A: lower the decoder queueing delay; tune the receive buffer only between matched blocks.
+ffplay -loglevel info -flags low_delay -framedrop -probesize 65536 -analyzeduration 100000 \
+  -window_title "QuicKeys Sponza" 'udp://0.0.0.0:5004?fifo_size=4096&overrun_nonfatal=1'
+# A: live camera control. Close this producer before starting a replay or timing trial.
+python3 client/camera_keys.py --peer SERVER_PRIVATE_IP --csv live.csv
+# A: repeat a fixed reset / hold / strafe / turn route, then exit.
+python3 client/camera_keys.py --peer SERVER_PRIVATE_IP --replay --csv route-01.csv
+```
+
+The reference stream uses H.264/NVENC without lookahead or B-frames over MPEG-TS/UDP. Inspect the sender log for the actual encoder, input dimensions and speed. Record bitrate and on-wire traffic separately. `ENCODER=libx264` selects an explicit CPU-encode control. For 720p change the **guest display resolution** and `CAPTURE_SIZE=1280x720` together; changing capture size alone crops the display. For a bitrate-only comparison use `VIDEO_KBPS=6000` without changing the resolution. The fixed-rate sender has no congestion controller; start below measured sustainable bandwidth and run lower-rate profiles separately.
+
+For a hybrid camera run, install the project's client dependencies and use `--snapshot-hz 60 --ca CA.pem --server-name CERT_DNS_NAME` on the **same** camera client. Configure the msquic daemon with a test certificate/key for that name and trust its issuing CA on A. QUIC snapshots use UDP/4445; UDP edges use /4444. Do not use the repository's shared example private key as a peer identity. A stopped or lost edge can leave a held direction in the edge-only arm. Reset guest state between failed blocks. The current daemon still lacks cross-stream sequence reconciliation; record spurious/reversed transitions.
+
+## WAN placement and block protocol
+
+1. Keep the GPU server fixed. Start with one wired LAN, follow with independent ISPs in the Raleigh metro, then a regional client about 300–800 km away, and an optional continental client about 3,000–4,000 km away. A hotspot at the same desk changes the access path. A distant VPN relay changes routing. Record each as its own condition. Use measured unloaded/loaded path RTT as the analysis variable; distance is a site label.
+2. Before each route block record access type, link speed, endpoint region, VPN direct/relay status, power state, GPU/encoder, display mode and UTC time. Run 60 seconds of baseline RTT probes, then short directional throughput probes. End the throughput probes before timed input. Collect low-rate RTT during streaming. Record loss bursts, reordering, and receive-buffer overflows when observable; ICMP loss is a probe-specific result.
+3. Run the fixed camera replay and verify visible motion in the decoded stream. Then stop the camera producer. Keep Blender and the video sender active, run the existing A-key timing client below, and let the guest evdev probe observe the same A-key the viewport receives. The moving light maintains a repeatable render load between taps. Never run the independent snapshot generator during an A-key timing block.
+4. On each route use at least five paired 8/1 ms blocks, balancing AB/BA order over two time windows with matched seeds and 500 taps per workload per arm. Include an input-only vs renderer-plus-stream pair at fixed 1 ms. Retain aborted blocks, count unconfirmed events and summarize paired block-level changes. Report receiver-side stalls and decoded throughput separately. To profile delivery without guessing from sender FPS, substitute an FFmpeg decoder for FFplay in a matched diagnostic run and timestamp decoded output on A; keep the live-view arm for visual task completion. Avoid running two receivers against the same UDP port.
+5. Primary latency is **A UDP send to A guest-confirmation receipt**. To isolate host scheduling, run a matched B-local keyboard probe with the renderer and stream active. Its B-local send-to-ACK measures the host chain plus local UDP/return overhead. Actual one-way measurements require synchronized clocks with quantified uncertainty. Do not use half of application RTT as one-way latency.
+
+## Laptop A — time guest-confirmed keyboard delivery
 
 Open an SSH tunnel to B for the return traffic. A sends the forward traffic as UDP directly to B's private address. If using an overlay, record whether its route is direct or relayed.
 
@@ -50,16 +95,6 @@ python3 scripts/bench_guest_keys.py --peer SERVER_PRIVATE_IP --udp-port 4444 \
 ```
 
 For the paired measurement reboot B's test VM with `FAST_POLL=on` and restart the guest probe. Restart the daemon if its socket connection belonged to the old VM. Use the same workload seed within each pair and a fresh seed across pairs. Start a fresh guest probe for each invocation. After a failed run, release the test key and reset the probe and keyboard state before repeating. Keep the failed CSV. The program records initiated but unconfirmed transitions, exits nonzero on a timeout, wrong edge or closed return stream, and stops that block. An unconfirmed edge might have been delayed on either path. Count observed, unconfirmed and unsent planned trials separately; do not pool an interrupted block as a completed one.
-
-## What to measure
-
-| Stage | Controlled comparison | Evidence to retain |
-|---|---|---|
-| Wired LAN | Corrected 8 vs 1 ms, no snapshots or encoder, at least five paired blocks | Client CSV, guest endpoint interval, KVM version, boot ID, route, link speed and time window |
-| Wi-Fi then WAN | Repeat the paired test per route and time window | Per-block p50/p95/p99/max, expected and unconfirmed counts, concurrent link traffic, RTT distribution and direct/relay status |
-| Host contention | Hold route and poll interval fixed, add a reproducible encoder load, vary CPU affinity | Per-thread CPU time and runnable delays, encoder settings, vCPU placement, frame rate |
-| Hybrid recovery (instrumentation extension) | Generate UDP edges and 60/120 Hz snapshots from the same key-state source, inject a lost key-up | Sequence IDs, intended and received edges, first repairing snapshot, guest release, false releases, on-wire input bytes and CPU |
-| Game frame or visible response (instrumentation extension) | Record game input-sampling times and consumed edge IDs, or film physical input and screen response together | First consuming frame, frame misses vs residual slack, event handling vs state sampling, camera uncertainty |
 
 The CSV's `ack_ns - send_ns` uses only A's monotonic clock and includes the SSH return trip. The existing benchmark is closed-loop between taps, with genuinely back-to-back transitions within each burst. Add an open-loop, sequence-tagged generator before making sustained-load or random-loss claims. Do not run an unrelated empty snapshot sender alongside the scripted A-key workload; it can release the test key and invalidate the result.
 

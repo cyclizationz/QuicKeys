@@ -18,8 +18,16 @@ if [[ -n "${QK_ACK_PORT:-}" ]]; then
         -serial chardev:keyack)
 fi
 
+# Use only an already configured and assigned GPU on this optional path.
+gpu_args=()
+if [[ -n "${GPU_PCI:-}" ]]; then
+    gpu_args=(-device "vfio-pci,host=$GPU_PCI")
+fi
+
 exec "$QEMU_BIN" \
-    -m 4096 \
+    -m "${GUEST_RAM_MB:-4096}" \
+    -smp "${GUEST_CPUS:-1}" \
+    "${gpu_args[@]}" \
     "${ack_args[@]}" \
     -enable-kvm \
     -cpu host \
