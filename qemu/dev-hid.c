@@ -35,10 +35,17 @@
 #include "hw/usb/hid.h"
 #include "hw/qdev-properties.h"
 #include "qom/object.h"
-// qemu-QuicKeys: include chardev
-#include "hw/qdev-properties-system.h"  // <-- needed for DEFINE_PROP_CHR
+#include "hw/qdev-properties-system.h"
 #include "chardev/char-fe.h"
 
+
+/* Each fast keyboard owns its descriptors; other devices retain their defaults. */
+typedef struct KbdSpeedDesc {
+    USBDescDevice device;
+    USBDescConfig config;
+    USBDescIface iface;
+    USBDescEndpoint endpoint;
+} KbdSpeedDesc;
 
 struct USBHIDState {
     USBDevice dev;
@@ -50,8 +57,11 @@ struct USBHIDState {
 
     /* qemu-QuicKeys: socket-backed keyboard ingest */
     CharBackend kbd_chr;      /* -device usb-kbd,chardev=... */
-    uint8_t     kbd_sock_buf[16];
-    size_t      kbd_sock_len;
+    uint8_t     kbd_sock_buf[8];
+    uint8_t     kbd_sock_len; /* 8: one whole report awaiting interrupt IN */
+    bool        fast_poll;
+    USBDesc     kbd_desc;
+    KbdSpeedDesc kbd_full, kbd_high;
     bool        kbd_chr_inited;
 };
 
@@ -597,40 +607,36 @@ static void usb_hid_kbd_apply_report(USBHIDState *us, const uint8_t rep[8])
     }
     hs->kbd.keys = MIN(cnt, (int)sizeof(hs->kbd.key));
 
-    /* We are snapshotting state, not building a scancode queue. */
-    hs->n = 0;
+    /* Native UI scancodes, if any, still belong to hid_keyboard_poll(). */
     hs->idle_pending = false;
-
-    /* Wake the interrupt endpoint so the guest polls and sees new data. */
-    usb_hid_changed(hs);
 }
 
 static int kbd_chr_can_read(void *opaque)
 {
     USBHIDState *us = opaque;
-    return (int)(sizeof(us->kbd_sock_buf) - us->kbd_sock_len);
+    return sizeof(us->kbd_sock_buf) - us->kbd_sock_len;
 }
 
 static void kbd_chr_read(void *opaque, const uint8_t *buf, int size)
 {
     USBHIDState *us = opaque;
 
-    while (size > 0 && us->kbd_sock_len < sizeof(us->kbd_sock_buf)) {
-        us->kbd_sock_buf[us->kbd_sock_len++] = *buf++;
-        size--;
-        if (us->kbd_sock_len >= 8) {
-            usb_hid_kbd_apply_report(us, us->kbd_sock_buf);
-            /* shift the buffer in case caller pipelined multiple reports */
-            memmove(us->kbd_sock_buf, us->kbd_sock_buf + 8,
-                    us->kbd_sock_len - 8);
-            us->kbd_sock_len -= 8;
-        }
+    /* Chardev reads at most can_read bytes, including partial records. */
+    assert(size >= 0 && size <= kbd_chr_can_read(us));
+    memcpy(us->kbd_sock_buf + us->kbd_sock_len, buf, size);
+    us->kbd_sock_len += size;
+    if (us->kbd_sock_len == sizeof(us->kbd_sock_buf)) {
+        usb_hid_changed(&us->hid);
     }
 }
 
 static void kbd_chr_event(void *opaque, QEMUChrEvent event)
 {
-    (void)opaque; (void)event;
+    USBHIDState *us = opaque;
+    /* A fragment must never be joined to data from a new connection. */
+    if (event == CHR_EVENT_CLOSED && us->kbd_sock_len < sizeof(us->kbd_sock_buf)) {
+        us->kbd_sock_len = 0;
+    }
 }
 
 /* ---- end of qemu:QuicKeys: usb-kbd socket backend glue ------------------------------- */
@@ -678,6 +684,11 @@ static void usb_hid_handle_control(USBDevice *dev, USBPacket *p,
         }
         break;
     case HID_GET_REPORT:
+        if (hs->kind == HID_KEYBOARD && us->kbd_sock_len == sizeof(us->kbd_sock_buf)) {
+            p->actual_length = MIN(length, (int)sizeof(us->kbd_sock_buf));
+            memcpy(data, us->kbd_sock_buf, p->actual_length);
+            break; /* control reads do not acknowledge interrupt delivery */
+        }
         if (hs->kind == HID_MOUSE || hs->kind == HID_TABLET) {
             p->actual_length = hid_pointer_poll(hs, data, length);
         } else if (hs->kind == HID_KEYBOARD) {
@@ -734,6 +745,18 @@ static void usb_hid_handle_data(USBDevice *dev, USBPacket *p)
         if (p->ep->nr == 1) {
             if (hs->kind == HID_MOUSE || hs->kind == HID_TABLET) {
                 hid_pointer_activate(hs);
+            }
+            if (hs->kind == HID_KEYBOARD &&
+                us->kbd_sock_len == sizeof(us->kbd_sock_buf)) {
+                size_t n = MIN(p->iov.size, sizeof(us->kbd_sock_buf));
+                usb_packet_copy(p, us->kbd_sock_buf, n);
+                if (n == sizeof(us->kbd_sock_buf)) {
+                    usb_hid_kbd_apply_report(us, us->kbd_sock_buf);
+                    us->kbd_sock_len = 0;
+                    hid_set_next_idle(hs);
+                    qemu_chr_fe_accept_input(&us->kbd_chr);
+                }
+                return;
             }
             if (!hid_has_events(hs)) {
                 p->status = USB_RET_NAK;
@@ -812,11 +835,38 @@ static void usb_mouse_realize(USBDevice *dev, Error **errp)
     usb_hid_initfn(dev, HID_MOUSE, &desc_mouse, &desc_mouse2, errp);
 }
 
+static const USBDescDevice *kbd_poll_descriptor(KbdSpeedDesc *slot,
+                                                 const USBDescDevice *original,
+                                                 uint8_t interval)
+{
+    slot->device = *original;
+    slot->config = original->confs[0];
+    slot->iface = slot->config.ifs[0];
+    slot->endpoint = slot->iface.eps[0];
+    slot->endpoint.bInterval = interval;
+    slot->iface.eps = &slot->endpoint;
+    slot->config.ifs = &slot->iface;
+    slot->device.confs = &slot->config;
+    return &slot->device;
+}
+
 static void usb_keyboard_realize(USBDevice *dev, Error **errp)
 {
-    usb_hid_initfn(dev, HID_KEYBOARD, &desc_keyboard, &desc_keyboard2, errp);
-    /* qemu-QuicKeys: If a chardev was attached, consume 8-byte keyboard reports from it. */
     USBHIDState *us = USB_HID(dev);
+    const USBDesc *usb1 = &desc_keyboard, *usb2 = &desc_keyboard2;
+    if (us->fast_poll) {
+        us->kbd_desc = us->usb_version == 1 ? desc_keyboard : desc_keyboard2;
+        /* Full speed: 1 frame. High speed: 2^(4-1) microframes. */
+        us->kbd_desc.full = kbd_poll_descriptor(&us->kbd_full, usb1->full, 1);
+        if (us->kbd_desc.high) {
+            us->kbd_desc.high = kbd_poll_descriptor(&us->kbd_high, usb2->high, 4);
+        }
+        usb1 = usb2 = &us->kbd_desc;
+    }
+    usb_hid_initfn(dev, HID_KEYBOARD, usb1, usb2, errp);
+    if (!dev->usb_desc) {
+        return;
+    }
     us->kbd_sock_len = 0;
     if (qemu_chr_fe_backend_connected(&us->kbd_chr)) {
         qemu_chr_fe_set_handlers(&us->kbd_chr,
@@ -854,6 +904,37 @@ static const VMStateDescription vmstate_usb_ptr = {
     }
 };
 
+static bool kbd_report_needed(void *opaque)
+{
+    USBHIDState *us = opaque;
+    return us->kbd_sock_len != 0;
+}
+
+static int kbd_report_loaded(void *opaque, int version_id)
+{
+    USBHIDState *us = opaque;
+    if (us->kbd_sock_len > sizeof(us->kbd_sock_buf) || !us->kbd_chr_inited) {
+        return -EINVAL;
+    }
+    if (us->kbd_sock_len == sizeof(us->kbd_sock_buf)) {
+        usb_hid_changed(&us->hid);
+    }
+    return 0;
+}
+
+static const VMStateDescription vmstate_kbd_report = {
+    .name = "usb-kbd/socket-report",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = kbd_report_needed,
+    .post_load = kbd_report_loaded,
+    .fields = (VMStateField[]) {
+        VMSTATE_UINT8(kbd_sock_len, USBHIDState),
+        VMSTATE_UINT8_ARRAY(kbd_sock_buf, USBHIDState, 8),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
 static const VMStateDescription vmstate_usb_kbd = {
     .name = "usb-kbd",
     .version_id = 1,
@@ -862,6 +943,9 @@ static const VMStateDescription vmstate_usb_kbd = {
         VMSTATE_USB_DEVICE(dev, USBHIDState),
         VMSTATE_HID_KEYBOARD_DEVICE(hid, USBHIDState),
         VMSTATE_END_OF_LIST()
+    },
+    .subsections = (const VMStateDescription *[]) {
+        &vmstate_kbd_report, NULL
     }
 };
 
@@ -937,6 +1021,7 @@ static Property usb_keyboard_properties[] = {
         DEFINE_PROP_STRING("display", USBHIDState, display),
 
         /* qemu-QuicKeys: attach a chardev to feed raw 8-byte HID keyboard reports */
+        DEFINE_PROP_BOOL("fast-poll", USBHIDState, fast_poll, false),
         DEFINE_PROP_CHR("chardev", USBHIDState, kbd_chr),
         DEFINE_PROP_END_OF_LIST(),
 };

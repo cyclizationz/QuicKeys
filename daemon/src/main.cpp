@@ -35,6 +35,7 @@ struct Args {
     std::string udp_bind = "0.0.0.0";
     uint16_t udp_port = 4444;
     std::string hid_socket = "/tmp/hidra.kbd";
+    std::optional<int> hid_fd;
     int watchdog_ms = 200;
     int deadline_ms = 100;
     int stuck_ms = 300;
@@ -54,6 +55,8 @@ static void parse_args(int argc, char** argv, Args& a) {
             }
         } else if (s == "--hid-socket") {
             a.hid_socket = next();
+        } else if (s == "--hid-fd") {
+            a.hid_fd = std::stoi(next());
         } else if (s == "--watchdog-ms") {
             a.watchdog_ms = std::stoi(next());
         } else if (s == "--deadline-ms") {
@@ -71,7 +74,9 @@ static void parse_args(int argc, char** argv, Args& a) {
 class HidSocket
 {
 public:
-    explicit HidSocket(const std::string& path, bool verbose = false) : path_(path), verbose_(verbose)
+    HidSocket(const std::string& path, std::optional<int> inherited_fd, bool verbose)
+        : path_(path), fd_(inherited_fd.value_or(-1)),
+          inherited_(inherited_fd.has_value()), verbose_(verbose)
     {
     }
 
@@ -80,6 +85,7 @@ public:
     bool ensure_connected()
     {
         if (fd_ >= 0) return true;
+        if (inherited_) return false;
         fd_ = ::socket(AF_UNIX, SOCK_STREAM, 0);
         if (fd_ < 0) return false;
         sockaddr_un addr{};
@@ -113,6 +119,7 @@ public:
 private:
     std::string path_;
     int fd_ = -1;
+    bool inherited_ = false;
     bool verbose_ = false;
 };
 
@@ -133,7 +140,20 @@ int main(int argc, char** argv) {
             << "  stuck(ms) : " << args.stuck_ms << " ms\n";
     }
 
-    HidSocket hid(args.hid_socket, args.verbose);
+    if (args.hid_fd) {
+        sockaddr_storage peer{};
+        socklen_t peer_len = sizeof(peer);
+        int type = 0;
+        socklen_t type_len = sizeof(type);
+        if (getpeername(*args.hid_fd, reinterpret_cast<sockaddr*>(&peer), &peer_len) != 0 ||
+            peer.ss_family != AF_UNIX ||
+            getsockopt(*args.hid_fd, SOL_SOCKET, SO_TYPE, &type, &type_len) != 0 ||
+            type != SOCK_STREAM) {
+            std::cerr << "--hid-fd requires a connected Unix stream socket\n";
+            return 2;
+        }
+    }
+    HidSocket hid(args.hid_socket, args.hid_fd, args.verbose);
 
     std::mutex state_mu;
     std::unordered_set<uint8_t> pressed;

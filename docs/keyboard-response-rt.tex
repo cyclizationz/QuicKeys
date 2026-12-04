@@ -1,0 +1,100 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[margin=0.80in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,booktabs,tabularx,array,amsmath,xcolor,fancyhdr}
+\usepackage[hidelinks]{hyperref}
+\definecolor{ink}{HTML}{135760}
+\newcommand{\head}[1]{\section*{\color{ink}#1}}
+\newcommand{\subh}[1]{\subsection*{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}
+\renewcommand{\arraystretch}{1.2}
+\pagestyle{fancy}\fancyhf{}\fancyhead[L]{QuicKeys \enspace / \enspace CSC 714}\fancyhead[R]{Real-time input scheduling}\fancyfoot[R]{\thepage}
+\begin{document}
+{\huge\bfseries When does a remote keystroke reach the guest?}\par
+{\large A real-time task model and two-laptop evaluation for QuicKeys}
+
+\head{1. Define the job and its deadline}
+Each press or release is an input edge. A short tap succeeds only if the guest observes both edges in order. A snapshot describes the keys currently held. It can release a stuck key after a lost key-up, but a snapshot taken after a whole tap can contain no evidence that the tap occurred. We therefore score delivery, state recovery, and game-frame eligibility separately.
+
+In the CSC 714 reference model a task $\tau_i$ generates jobs $J_{i,j}$. A job becomes eligible at $r$, completes at $f$, and has absolute deadline $d$, relative deadline $D=d-r$, and response time $R=f-r$. $C$ denotes processor execution demand. Waiting for network delivery, a mutex, or a USB service opportunity contributes to elapsed response. The course uses \emph{periodic} for exact nominal spacing, \emph{sporadic} for a guaranteed minimum spacing, and \emph{aperiodic} for irregular arrivals without that guarantee [1].
+
+\small
+\begin{tabularx}{\linewidth}{@{}p{0.19\linewidth}Y Y@{}}\toprule
+Task or stage & Release and arrival model & Completion and timing objective \\ \midrule
+Edge $\tau_e$ (daemon) & One UDP edge becomes available to the host. Typing and network bunching give aperiodic input. A down/up pair can arrive together. & Updated state is submitted to the HID stream. Both edges must remain ordered. The application deadline depends on the next sample.\\
+Snapshot $\tau_s$ (client and host) & Client timer nominally at 60 or 120 Hz. Network delivery releases a separate host reconciliation job with jitter. & Publish repaired state. Proposed soft $D_s=15$ ms from host snapshot arrival to guest confirmation. Score loss-to-repair separately.\\
+Watchdog $\tau_w$ (host) & Loop sleeps 10 ms between scans. Work and scheduling delay make the actual interval longer. & Proposed soft $D_w=10$ ms from scan release to completion. The 200 ms key-age policy adds scan and delivery delays.\\
+HID service (QEMU/guest) & A complete report waits for an interrupt-IN transfer. Tested high-speed endpoint intervals are 8 ms and 1 ms. & Guest consumes the report, then evdev exposes the transition. One service opportunity can complete one queued report.\\
+Frame $\tau_f$ (guest application) & A game samples input at $s_k$. Nominal spacing is 16.67 ms at 60 FPS or 8.33 ms at 120 FPS. & Associate the consumed edge with a frame ID. Rendering and encoding can follow on other resources.\\
+\bottomrule\end{tabularx}\normalsize
+
+For an edge received on the host at $a$, the next-frame budget is $S=s_k-a$ for the first sample after $a$. At 120 FPS an edge arriving 0.5 ms before that sample has only 0.5 ms. Missing this particular frame is a firm miss for that frame. The late edge can still be valuable to a later frame. The original median below 50 ms and p95 below 120 ms concerned client-to-daemon latency [4]. Guest delivery adds another endpoint to evaluate.
+
+\newpage
+\head{2. Assign resources and budgets}
+\textbf{CPU placement.} Client capture uses the sender CPU. UDP parsing, reconciliation, scanning and the QEMU I/O thread consume host CPU time. Guest input dispatch and frame sampling also require a runnable vCPU. Encoding and background work can compete for the same physical CPU. A CPU reservation on the daemon covers only its own execution. The network, kernel socket queues, virtual USB endpoint and guest run queue each have separate service delays.
+
+\textbf{Mutual exclusion.} UDP, snapshot and watchdog handlers share the pressed-key set and metadata under \texttt{state\_mu}. They build and send reports in separate steps; the mutex alone gives no total order for concurrent writers. A proposed single writer would serialize accepted transitions and snapshot repairs, carrying an edge sequence watermark so late snapshots cannot undo newer transitions. For a priority-inheritance or ceiling analysis, first identify lock users, nesting, critical-section lengths and syscall behavior [2]. The baseline uses an ordinary mutex. No bounded priority-inversion protocol was demonstrated.
+
+\subh{A numerical design to test on one host CPU}
+These are example admission assumptions and proposed CPU caps, in milliseconds. The measured runs used ordinary Linux scheduling. Measure per-thread CPU and lock duration on the intended KVM host before admitting this workload.
+
+\begin{tabularx}{\linewidth}{@{}l Y r r@{}}\toprule
+Work & Assumed arrivals and service & CPU allocation & Share \\ \midrule
+Edges & At most two per 5 ms window, $C_e\le0.04$ per edge & $0.08/5$ & 1.6\%\\
+Repair server & Reconcile eligible snapshots from a queue & $Q_s/P_s=0.10/10$ & 1.0\%\\
+Watchdog & $C_w\le0.02$ per scan, minimum spacing 10 ms & $0.02/10$ & 0.2\%\\ \bottomrule\end{tabularx}
+
+The nominal sum is 2.8\% of one core, leaving 2.2 percentage points under the project's 5\% daemon target for transport and other daemon work. This is an accounting example. At 120 snapshots/s, a 10 ms interval can see two releases even without network jitter. If reconciliation costs 0.05 ms each, two consume a full 0.10 ms budget. A third arrival must queue or be superseded when state semantics permit. Vary burst size and count missed repair deadlines when the assumed envelope breaks.
+
+Give edges the highest application priority and execute reconciliation through the fixed-priority sporadic server in Module 10. The server supplies at most its modeled interference under the lecture's consumption and replenishment rules [3]. Exhaustion defers queued work to replenishment. A periodic network snapshot timer alone implements no host CPU reservation. For a known fixed-priority, preemptive, single-core task set with bounded blocking and the assumed release model, analyze a ready (fully replenished) CPU job using
+\[
+ w_0=C_i+B_i,\qquad
+ w_{k+1}=C_i+B_i+\sum_{h\in hp(i)}\left\lceil w_k/T_h\right\rceil C_h .
+\]
+For example, treating an admitted pair as one highest-priority CPU job with $C_i=0.08$ and a measured-or-enforced $B_i\le0.03$ would give $R_i\le0.11$ ms on that CPU. This calculation omits IRQ interference unless separately bounded. It excludes socket backpressure, unavailable server budget, guest scheduling and network flight.
+
+\textbf{Bandwidth and recovery.} A 52-byte snapshot at 60/120 Hz costs 24.96/49.92 kbit/s of payload. At 120 Hz, headers and edges leave essentially no route to the original 50 kbit/s wire target. For a lost key-up, budget time to the next corrective snapshot, transport, server wait and guest delivery. Further lost or delayed snapshots extend recovery.
+
+\newpage
+\head{3. What the guest experiment measured}
+The original socket-backed keyboard overwrote its HID state and cleared its pending-event indicators. QEMU's interrupt-IN path uses those indicators to decide whether to return data. In a reproduction the daemon logged the first press in 0.274 ms and the guest sent no acknowledgment within two seconds. The patch stages one complete 8-byte report until a full interrupt read consumes it, then admits another. A short tap can consequently occupy two successive service opportunities. The optional endpoint interval changes independently of that correctness fix.
+
+\textbf{Method.} QEMU 8.2 xHCI, TCG, one guest vCPU, 256 MiB, Linux 6.12.118, loopback UDP, and no QUIC snapshots or injected loss. A host program times its send through the real daemon, Unix socket, QEMU, guest evdev and one-byte serial acknowledgment back to the host. This single-clock elapsed time bounds guest arrival from above and includes the return observer. An isolated tap waits for the press ACK and then a random 1--15 ms before release. A burst sends press and release consecutively. Each row pools two VM boots, 200 taps per workload per boot, or 800 expected transitions. All 800 arrived in order in each row. Percentiles use nearest rank.
+
+\begin{center}\begin{tabular}{@{}llrrrrr@{}}\toprule
+Poll & Workload & p50 & p95 & p99 & Max & $>8.33$ ms\\\midrule
+8 ms & Isolated & 0.450 & 5.260 & 6.368 & 35.011 & 1/800\\
+1 ms & Isolated & 0.464 & 0.883 & 4.106 & 121.534 & 3/800\\
+8 ms & Burst & 3.769 & 13.427 & 14.668 & 15.027 & 183/800\\
+1 ms & Burst & 0.576 & 1.624 & 4.017 & 37.866 & 2/800\\\bottomrule\end{tabular}\end{center}
+
+The largest 1 ms isolated outlier reached the daemon in 0.031 ms. The remaining delay occurred somewhere between daemon receive and the observer on the return path. A 1 ms endpoint interval improved burst p95 substantially, while a rare 121.534 ms response remained. KVM, sustained encoding load and transport loss require separate measurements.
+
+\textbf{CPU interference.} With 1 ms polling, pin the sender, daemon, QEMU and ACK reader to CPU 2. Run one continuously runnable process on CPU 2 or CPU 3. Both arrangements used two VM boots in balanced order.
+\begin{center}\begin{tabular}{@{}llrrr@{}}\toprule
+Background load & Workload & p95 (ms) & p99 (ms) & Max (ms)\\\midrule
+Same CPU & Isolated & 0.905 & 3.426 & 9.451\\
+Other CPU & Isolated & 0.906 & 3.332 & 47.570\\
+Same CPU & Burst & 2.024 & 6.574 & 12.373\\
+Other CPU & Burst & 1.102 & 2.014 & 8.736\\\bottomrule\end{tabular}\end{center}
+Moving background execution improved burst p99. Isolated p95 hardly changed and its maximum grew. Two boots cannot characterize the extreme tail.
+
+\textbf{Frame interpretation.} If residual frame slack is independent and uniform on $[0,F]$ and measured ACK latency is $L$, the modeled eligibility fraction is the sample mean of $\max(0,1-L/F)$. At 120 FPS the burst estimate changes from 50.6\% to 90.0\%. Actual hit rate requires frame-consumption timestamps. Prior Case A injected 60 ms of one-way network delay and measured 60.65 ms to the daemon at p50; changing the host USB path cannot bring that case below a 50 ms client-to-daemon target.
+
+\newpage
+\head{4. A two-laptop experiment that can test the claim}
+\textbf{First measurement.} Laptop A generates scripted edges. Laptop B hosts the daemon and KVM guest. Send UDP over the chosen peer path and return the guest evdev ACK through a loopback-bound serial endpoint and an SSH local forward. Timestamp send and receipt on A's monotonic clock. This gives an application round trip including input handling and the return path. If this round trip is under 50 ms, the corresponding event reached evdev within 50 ms. A larger round trip leaves the forward delay unresolved. Record the actual route, overlay or relay and return transport for each run.
+
+\textbf{One-way measurement.} For client-to-host network time, record A's send and B's receive in synchronized clocks and log offset/drift estimates before and after each block. Report the offset estimate with sign, resolution, stamping error and an uncertainty interval [5]. Guest evdev is a third clock domain; use a calibrated guest-to-host mapping or timestamp the returned guest ACK on B and label it an upper bound. Never subtract independent monotonic clock epochs. An asymmetric path makes RTT/2 an ambiguous one-way estimate. As an independent physical check, film a key-actuated LED and the streamed display on A together and report camera frame granularity and scanout conditions.
+
+\textbf{Paired conditions.} First establish wired LAN runs with the corrected backend at 8 and 1 ms. Repeat over Wi-Fi, then over a real WAN using different networks. Record guest kernel, QEMU/KVM, power mode, endpoint interval, CPU placement, link type and whether the route is direct. Alternate AB/BA order over at least five paired blocks per route in different time windows. Use 500 taps per workload per setting per block. Each setting then has 5,000 edges per workload over five completed blocks. Retain each run and compare paired block-level p95 changes, p99, maxima, unconfirmed edges and execution time. Report variation across blocks. The stop-and-wait probe trades offered load for unambiguous pairing; it cannot characterize sustained open-loop overload.
+
+\textbf{Reliability and frames.} The runnable peer benchmark exercises UDP edges with snapshots off. For a separate hybrid trial, use a single event source to drive both edge transmission and authoritative snapshots, with sequence-aware observation. Suppress a known key-up at the sender while updating the authoritative state. Measure repair at guest release, count missing taps, and compare 60/120 Hz at equivalent traffic and CPU accounting. Measure wire bytes inclusive of transport headers on the input interface; separate return-probe traffic. For game validation log each frame's sampling time, frame ID and consumed edge IDs. A state-only game can see neither edge of a tap that begins and ends between two samples even when evdev received both.
+
+\textbf{Decision criteria.} Keep the original client-to-daemon goals (p50 below 50 ms, p95 below 120 ms) and report guest-confirmed RTT separately. For a proposed local soft target, test p95 host-receive to guest confirmation below 2 ms under encoder load. Score actual frame eligibility against each event's remaining slack. With one-way uncertainty $\epsilon$, classify a deadline pass only if the upper endpoint meets it, a miss if the lower endpoint exceeds it, otherwise indeterminate. Count every sent edge; identify unconfirmed observations separately and disclose stopped runs.
+
+\small
+\textbf{Sources and reproducibility.} [1] CSC 714, \emph{01-Intro}, slides 28--33. [2] \emph{09-resources}, Priority Inversions and Priority Inheritance. [3] \emph{10-mixed-jobs\_wSS}, Mixed Jobs 29--30. [4] QuicKeys baseline \texttt{3d6edb6}, \path{docs/report_single.tex} and \path{results_next/report_results.json}. [5] \href{https://www.rfc-editor.org/rfc/rfc7679}{RFC 7679, One-Way Delay}, sections 3.6--3.7; \href{https://www.rfc-editor.org/rfc/rfc2681}{RFC 2681, Round-trip Delay}. Branch materials include the peer runbook and raw timestamps in \path{results_rtos/guest-auxtimes.csv.gz}.
+\end{document}

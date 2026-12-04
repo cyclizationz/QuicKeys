@@ -9,3 +9,7 @@ See **INSTALL.md** for setup. TL;DR:
 3) Run `scripts/run_qemu.sh` and `scripts/run_daemon.sh`.  
 4) Drive input with `client/client.py` (UDP) and `client/quic_snapshots.py` (QUIC).
 
+
+## Real-time keyboard response
+
+[English report (PDF)](docs/keyboard-response-rt.pdf) · [Two-laptop experiment](docs/keyboard-response-rt.md) · [Per-edge traces](results_rtos/guest-auxtimes.csv.gz)

@@ -55,11 +55,10 @@ ln -sf build/daemon ../bin_daemon   # convenience link
 git clone https://gitlab.com/qemu-project/qemu.git
 cd qemu
 git checkout v8.2.0
-git apply QuicKeys/qemu/patches/0001-usb-hid-socket-backend.patch # paste the dev-hid.c file in /qemu/hw/usb/ to your install dir and replace the original if fails
+git apply /absolute/path/to/QuicKeys/qemu/0001-usb-hid-socket-backend.patch
 mkdir build && cd build
 ../configure --target-list=x86_64-softmmu --enable-kvm --enable-usb-redir \
---extra-ldflags="-latomic" \ # link libatomic if you want to build with tcg
-# --disable-tcg # uncomment if you do not need tcg
+--extra-ldflags="-latomic"
 make -j$(nproc)
 ln -sf $(pwd)/qemu-system-x86_64 ~/bin/qemu-QuicKeys
 ```
@@ -72,13 +71,11 @@ pip install -r requirements.txt
 ```
 
 ## Run
-- Start daemon (creates /run/hid.kbd and emits HID reports):
-```bash
-scripts/run_daemon.sh
-```
-- Start QEMU:
+- Start QEMU to create the HID socket, then start the daemon in a second terminal:
 ```bash
 scripts/run_qemu.sh
+# Second terminal
+scripts/run_daemon.sh
 ```
 - Send edges (UDP) and snapshots (QUIC):
 ```bash
@@ -87,3 +84,19 @@ python client/quic_snapshots.py --host 127.0.0.1 --port 4445 --hz 120
 ```
 
 See `scripts/netem.sh` for loss/jitter emulation.
+
+## Measure guest keyboard response
+
+Use the matching patched QEMU binary. Run `FAST_POLL=off QK_ACK_PORT=4447 scripts/run_qemu.sh` for the stock endpoint interval, then repeat with `FAST_POLL=on` in a fresh VM. Start the daemon with `scripts/run_daemon.sh`. The QEMU launcher listens on loopback for an acknowledgment from the guest's second serial port.
+
+Inside the Linux guest, compile `scripts/guest_key_ack.c` with `cc -O2 -Wall -o guest_key_ack guest_key_ack.c`. Find the QEMU **USB** keyboard's event entry in `/proc/bus/input/devices` and run `sudo ./guest_key_ack /dev/input/eventN /dev/ttyS1`, substituting the matching event number. Keep the guest keyboard idle during the test.
+
+On the host run one test per guest probe:
+```bash
+python3 scripts/bench_guest_keys.py --ack-port 4447 --udp-port 4444 --csv off.csv
+```
+Use a fresh CSV filename for each run. The benchmark times each UDP send through the host daemon, QEMU and guest evdev, including the acknowledgment back to the host. It checks isolated transitions and back-to-back taps independently. A timeout or an unexpected edge fails the run. To measure just the QEMU and guest stages, use `--report-port PORT` with a QEMU keyboard chardev bound to that loopback TCP port.
+
+A supervisor can pass a connected Unix stream endpoint to the daemon with `--hid-fd N` in place of `--hid-socket PATH`. Pair it with QEMU's `-chardev socket,id=hidkbd,fd=M,server=off` on the opposite endpoint. This mode requires the supervising process to pass the descriptors across exec and recreate the pair after a disconnect.
+
+For a measurement across two machines, follow the [peer runbook and English report](docs/keyboard-response-rt.md). Use the benchmark's `--peer` option on the sending laptop.
