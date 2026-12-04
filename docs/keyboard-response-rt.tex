@@ -2,7 +2,9 @@
 \usepackage[margin=0.80in]{geometry}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern,microtype,booktabs,tabularx,array,amsmath,xcolor,fancyhdr}
-\usepackage{tikz}
+\usepackage{tikz,caption}
+\captionsetup{hypcap=false,font=small,labelfont=bf,justification=raggedright,singlelinecheck=false}
+\captionsetup[table]{position=top,skip=4pt}
 \usepackage[hidelinks]{hyperref}
 \definecolor{ink}{HTML}{135760}
 \newcommand{\head}[1]{\section*{\color{ink}#1}}
@@ -10,15 +12,17 @@
 \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
 \setlength{\parindent}{0pt}\setlength{\parskip}{5pt}
 \renewcommand{\arraystretch}{1.2}
-\pagestyle{fancy}\fancyhf{}\fancyhead[L]{QuicKeys \enspace / \enspace CSC 714}\fancyhead[R]{Real-time input scheduling}\fancyfoot[R]{\thepage}
+\pagestyle{fancy}\fancyhf{}\fancyhead[L]{QuicKeys}\fancyhead[R]{Real-time input scheduling}\fancyfoot[R]{\thepage}
 \begin{document}
-{\huge\bfseries Remote camera control under rendering load}\par
-{\large QuicKeys, a Sponza workload, and a two-laptop WAN experiment}
+{\huge\bfseries When a remote key stays pressed}\par
+{\large Keyboard delivery and recovery under remote rendering load}
 
 \head{1. Introduction}
-A remote camera can keep moving after its user releases a key. Three different delays can explain the observation: the release may still be in flight, the guest may have received it but the renderer has little CPU or GPU service, or old video may still be on its way to the viewer. These cases call for different fixes. We use a guest keyboard acknowledgment to measure input delivery and run a real renderer and video stream throughout the loaded experiment.
+A keyboard reports changes of state. Pressing a key produces a key-down event. Lifting the finger produces a key-up event. In a remote desktop or cloud game, these events travel from the client to a second machine, which remembers which keys are held. Consider typing a single \texttt{a} in a remote terminal. If the press arrives and the release packet is lost, the remote machine still considers \texttt{a} held. With keyboard repeat enabled, one physical tap can produce \texttt{aaaa}. A game that checks held keys for movement can keep moving the player after the finger lifts, even with repeat disabled. Linux exposes presses, releases and repeats as distinct input events [1].
 
-The CSC547 cloud-architecture project already demonstrated the useful deployment split. Its laptop sent camera commands to a GPU server and decoded H.264 video. A research adapter supported Mitsuba and Blender EEVEE, with a Cornell workload and an NVENC return path. The report identified background render calls and intermediate EXR readback as substantial EEVEE costs [1]. Here Blender keeps a material-bearing architectural scene resident in an interactive viewport. The renderer accepts the guest's ordinary keyboard input; the endpoint observer reads Linux evdev. The camera and video stream provide workload and visual confirmation without instrumenting an engine frame loop.
+Silence after a press is consistent with both a deliberate long hold and a lost release. A short timeout can stop unwanted repeats at the cost of interrupting a legitimate hold. QuicKeys sends each transition immediately over UDP and periodically sends the client's complete set of held keys over a reliable QUIC stream. When a snapshot omits a key the receiver still holds, the receiver can issue the missing release. The repair restores current state. Characters already repeated remain in the terminal, and an entire tap lost between snapshots leaves no state to recover.
+
+We built a remote-controlled renderer as a repeatable testbed for this problem. A scripted key hold moves a camera through the Sponza atrium while rendering and video encoding compete for service. An independent observer in the guest operating system confirms when the release reaches the input subsystem. Combining this observation with the client's intended key state distinguishes a stuck input from delayed video that still shows earlier motion.
 
 \subh{Related work and background}
 The Bosch RTAS 2026 CPS Challenge separates the instants at which distributed tasks read and publish state. Its lateral-motion FMU compares delayed local and remote observations with ground truth [2]. We borrow the experimental method: replay a known control input, vary communication and scheduling, and compare delivered state and task outcome. For QuicKeys, ground truth is the client's intended pressed-key set; a delayed release can produce excess camera travel. Vehicle dynamics and safety thresholds play no role in this workload.
@@ -26,7 +30,9 @@ The Bosch RTAS 2026 CPS Challenge separates the instants at which distributed ta
 Nigade et al.'s Jellyfish treats network time as part of a soft end-to-end budget and adapts edge computation and transmitted data under fluctuating capacity [3]. Wang et al. analyze how read/write jitter propagates through task chains and affects reaction time and data age [4]. These findings motivate separate uplink and downlink observations and a conditional admission budget. Li et al. found that graphics synchronization can add interactive latency even on good links [5]. Consequently a fast keyboard ACK establishes guest delivery while telling us little about when a corresponding image reaches the display.
 
 \subh{Problem definition}
-For an input edge sent at $t_0$ on laptop A, let $t_1$ be the time A receives a trusted observer's ACK after guest delivery. The primary measured response is $R_{ack}=t_1-t_0$, taken on one monotonic clock. Test whether changing HID service from 8 to 1 ms improves paired p95 under an unchanged Sponza/encoder load, and whether the benefit remains visible as route delay grows. Count missing, reordered and unconfirmed transitions. Independently require the viewer to complete the same reset/move/turn route and return live video. Decoded throughput and stalls describe the return stream. Primary measurements do not require a game, a frame identifier, or a graphics hook. The 50/120 ms median/p95 targets in the original project applied to client-to-daemon delivery [6]; retain that boundary in historical comparisons.
+The study asks how quickly a delivered transition reaches the guest, and how long a remote key remains held after a lost release. Laptop A records the send time $t_0$ and the receipt time $t_1$ of an acknowledgment (ACK) emitted after guest delivery. $R_{\mathrm{ack}}=t_1-t_0$ is a single-clock upper bound on delivery and includes the return path. The historical loopback tests measure this quantity. The earlier 50/120 ms median/p95 goals applied to client-to-daemon delivery [6].
+
+In the proposed loss trial, A deliberately suppresses one key-up datagram while updating its held-key set. Time the interval from the intended release to A's receipt of the corrective guest-release ACK. Record repeat events or unintended terminal output during the mismatch. The existing ACK probe observes only presses and releases; repeat counts require a separate evdev or terminal trace. Continued camera motion measures a sustained action.
 
 \newpage
 \head{2. System architecture and experimental method}
@@ -48,8 +54,8 @@ For an input edge sent at $t_0$ on laptop A, let $t_1$ be the time A receives a 
 \draw[probe] (h.south west) -- (7.7,1.5) -- (4,1.5) |- (r.east);
 \node[font=\scriptsize] at (5.9,1.73){evdev / serial / SSH};
 \end{tikzpicture}
+\captionof{figure}{Input travels to B and video returns to A. The dashed path is active during timed A-key trials. The evdev observer does not grab the device, so the same A-key also strafes the camera. Manual/replay sessions and timing sessions are separate producers; keep the renderer and encoder running across both.}
 \end{center}
-\textbf{Figure 1.} Input travels to B and video returns to A. The dashed path is active during timed A-key trials. The evdev observer does not grab the device, so the same A-key also strafes the camera. Manual/replay sessions and timing sessions are separate producers; keep the renderer and encoder running across both.
 
 \textbf{Scene and rendering.} The pinned Khronos Crytek Sponza glTF has 262,267 indexed triangles, 103 mesh primitives, 25 materials and 69 texture entries [7]. The supplied Blender launcher imports its textures and material graphs, places a camera in the atrium, lights it with a sun and moving point light, and selects the rendered EEVEE viewport with AgX color management. The light moves between key trials so an idle keyboard still produces graphics and shadow work. WASD translates, Q/E turns, and R restores the initial transform. A fixed hold/strafe/turn replay permits paired comparisons.
 
@@ -59,7 +65,12 @@ For an input edge sent at $t_0$ on laptop A, let $t_1$ be the time A receives a 
 
 \newpage
 \head{3. Task set, priority queues and resource ownership}
-Use the CSC714 model $J_{i,j}=(r,C,d)$, with relative deadline $D=d-r$ and response $f-r$. $C$ measures execution on a specified processor. Radio transmission, lock blocking, and waiting for GPU service consume elapsed time on different resources. A key stream is aperiodic until an admission envelope supplies a minimum spacing or burst bound. Periods and caps below are proposed test settings.
+A \emph{task} $\tau_i$ is a recurring type of work on a specified resource, such as parsing an input edge on B's CPU. Its $j$th invocation is a \emph{job} $J_{i,j}$. A job becomes eligible at release time $r_{i,j}$, first receives service at $s_{i,j}$, and completes at $f_{i,j}$, measured on the same clock. Its initial queueing delay is $s_{i,j}-r_{i,j}$. Its response time $R_{i,j}=f_{i,j}-r_{i,j}$ includes execution and all intervening waits. Execution demand $c_{i,j}$ counts only time receiving service on the named resource. A worst-case demand bound $C_i$ must cover every admitted $c_{i,j}$.
+
+A relative deadline $D_i$ gives the absolute deadline $d_{i,j}=r_{i,j}+D_i$. A miss occurs if $f_{i,j}>d_{i,j}$; a soft deadline permits late completion with a recorded miss. For a periodic source, $T_i$ is its nominal release interval. For a sporadic source, $T_i$ is the minimum separation between consecutive releases. User input is aperiodic. The proposed edge envelope allows two arrivals in any 5 ms window, including two simultaneous arrivals. $B_i$ bounds delay from lower-priority work holding a resource the job requires. For the repair server, $Q_s$ is CPU execution capacity and $P_s$ is the replenishment period; $Q_s/P_s$ is the nominal share of one core.
+
+\begingroup
+\captionof{table}{Task set and resource-specific service objectives. A is the client and B hosts the guest. CPU allocations are proposed budgets; snapshot and USB intervals specify service opportunities.}\label{tab:tasks}
 
 \small\begin{tabularx}{\linewidth}{@{}p{.18\linewidth}Y Y@{}}\toprule
 Job and release & Owner, queue and priority & Budget or completion criterion\\\midrule
@@ -70,13 +81,47 @@ HID / observer & Ordered 8-byte reports on a Unix stream; xHCI service then gues
 Camera + draw & Guest event loop updates pose/light and submits visible geometry. GPU raster, material shading, shadows and tone map share graphics resources. & Nominal 16.67 ms cadence. Trial allocations: 2 ms CPU submit, 9 ms GPU graphics per update; profile each separately.\\
 Capture + encode & Guest capture, color conversion, encoder surface pool and fixed-function encoder. & Trial envelope: 2 ms copy/conversion and 3 ms encode per admitted picture. Stale raw pictures may be shed before encoding.\\
 Video / viewer & B egress, WAN downlink, A receive/demux/decode/display. Reference-coded pictures have dependencies. & Start at 12 Mbit/s elementary video, 60 captures/s. Trial 4 ms decode and 8 ms display-queue allowance. Observe actual wire rate and stalls.\\
-Telemetry & Return ACK on separate flow. Logging and route probes run at lowest application priority. & Buffer or sample logs outside locks. Account for SSH return traffic and monitor CPU separately.\\\bottomrule\end{tabularx}\normalsize
-
-\textbf{Queue policy.} Preserve admitted down/up transitions in order. The existing daemon has concurrent writers and no cross-transport sequence watermark. For stronger ordering, use one HID writer, tag edges with sequence numbers, and accept a newer snapshot only against the edges it covers. Count overflow and resynchronize to authoritative state. Coalesce superseded snapshots when safe; for video shed raw work before compression or resynchronize at a decodable keyframe. Local socket or NIC priority can reduce local queueing. It gives no priority guarantee across an ISP. Treat these policies and server reservations as design variants; the supplied baseline uses normal Linux scheduling.
+Telemetry & Return ACK on separate flow. Logging and route probes run at lowest application priority. & Buffer or sample logs outside locks. Account for SSH return traffic and monitor CPU separately.\\\bottomrule\end{tabularx}\normalsize\endgroup
 
 \newpage
+\subh{3.1 Queue ownership and scheduling policies}
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm,>=stealth,
+q/.style={draw=ink,rounded corners=2pt,align=center,font=\small,fill=ink!5,text width=5.25cm,minimum height=.75cm},
+ln/.style={->,thick,draw=ink},tag/.style={font=\scriptsize,fill=white,inner sep=2pt}]
+\node[font=\bfseries] at (0,3.3){Client A};
+\node[font=\bfseries] at (8.45,3.3){Render host B and guest};
+\node[q] (edge) at (0,2.55){Captured edges in FIFO order};
+\node[q] (recv) at (8.45,2.55){Edge receive queue (highest priority)};
+\node[q] (snap) at (0,1.35){Latest held set for periodic snapshot};
+\node[q] (repair) at (8.45,1.35){Repair queue with CPU budget};
+\node[q] (hid) at (8.45,-.05){Single writer and ordered HID reports};
+\node[q] (raw) at (8.45,-1.4){Camera, renderer and raw-picture queue};
+\node[q] (enc) at (8.45,-2.65){Encoder and video-packet FIFO};
+\node[q] (dec) at (0,-2.65){Receive buffer, demux and decoder};
+\node[q] (show) at (0,-1.4){Newest decoded picture for display};
+\draw[ln] (edge)--node[tag,above]{UDP edges}(recv);
+\draw[ln] (snap)--node[tag,above]{QUIC stream}(repair);
+\draw[ln] (recv.east) -- ++(.32,0) |- (hid.east);
+\draw[ln] (repair)--(hid);
+\draw[ln] (hid)--node[tag,right]{guest input}(raw);
+\draw[ln] (raw)--(enc);
+\draw[ln] (enc)--node[tag,above]{video downlink}(dec);
+\draw[ln] (dec)--(show);
+\end{tikzpicture}
+\captionof{figure}{Proposed queue placement. Each client transition updates both the edge stream and the held set. The host input queues converge at one writer for the virtual human interface device (HID). The lower path returns video. Single-writer arbitration, picture replacement and CPU reservations are proposed policies.}\label{fig:queues}
+\end{center}
+
+\textbf{Client dispatch.} First-in, first-out (FIFO) service selects the oldest queued item. Send both edges of a tap in capture order. At each snapshot tick, copy the current held set. A newer complete snapshot can replace an older one awaiting submission; a snapshot already submitted to QUIC follows stream ordering. On the return path, retain coded reference pictures needed for decoding. When the display falls behind, select the newest fully decoded picture.
+
+\textbf{Host CPU dispatch.} On the proposed input core, select the highest-priority eligible job in this order: edge processing, budget-eligible repair, watchdog, then telemetry. A newly runnable higher-priority job preempts a lower-priority one. Serve equal-priority arrivals in FIFO order. Linux documents fixed-priority thread dispatch under \texttt{SCHED\_FIFO} [10]. Repair runs through a sporadic server [8]. Our proposed conservative accounting starts with $Q_s$ credit. A service slice costing $x$ subtracts $x$ from the credit; return that amount $P_s$ after the slice finishes, with total credit capped at $Q_s$. At zero credit, suspend repair until the next replenishment. Waiting for packets consumes no CPU credit. Check watchdog response under the admitted edge envelope. The reported experiments used ordinary Linux scheduling and established no worst-case CPU bound.
+
+\textbf{Commit order and overload.} In the proposed design one writer owns the guest-visible key state. Number edges at A and tag each snapshot with the last edge it covers. On a sequence gap, hold newer edges within a bounded reorder window. A fresh covering snapshot repairs the state; then apply buffered newer edges in sequence. Discard covered late edges, and record gaps and buffer overflows. An old snapshot must never reassert a key after a newer release has been committed. At the media queue, shed stale raw pictures before encoding. Host dispatch controls local resources only. The present daemon has concurrent writers and does not implement cross-stream sequencing.
+
+\newpage
+
 \head{4. Admission, transport and the WAN budget}
-\textbf{CPU.} The edge envelope uses $0.08/5=1.6\%$ of one host core, repair $0.10/10=1\%$, and watchdog $0.02/10=0.2\%$. The resulting 2.8\% leaves 2.2 percentage points under the 5\% daemon target for transport and other work. These caps exclude QEMU, the guest, rendering and encoding. Isolate the input path from encoder workers in a paired placement test. Measure time in the state lock, IRQ interference and blocking writes before claiming a bound. For an admitted pair with highest application priority, $C=0.08$ ms and bounded lower-priority blocking $B\le0.03$ ms would give 0.11 ms CPU-stage response in the ideal fixed-priority model. This is conditional and excludes device queues. At 120 Hz two snapshots can arrive in a 10 ms interval even before network jitter; backlog after budget exhaustion waits for replenishment [8].
+\textbf{CPU.} The edge envelope uses $0.08/5=1.6\%$ of one host core, repair $0.10/10=1\%$, and watchdog $0.02/10=0.2\%$. The resulting 2.8\% leaves 2.2 percentage points under the 5\% daemon target for transport and other work. These caps exclude QEMU, the guest, rendering and encoding. Isolate the input path from encoder workers in a paired placement test. Measure time in the state lock, IRQ interference and blocking writes before claiming a bound. For an admitted pair with highest application priority, suppose its aggregate CPU demand is $C_{\rm pair}=0.08$ ms and its total lower-priority blocking is $B_{\rm pair}\le0.03$ ms. With no other interference, the pair completes within $C_{\rm pair}+B_{\rm pair}\le0.11$ ms of becoming ready. This is conditional and excludes device queues. At 120 Hz two snapshots can arrive in a 10 ms interval even before network jitter; backlog after budget exhaustion waits for replenishment [8].
 
 \textbf{GPU, memory and codec.} The graphics and encode engines can overlap across different pictures but share memory bandwidth, power and surfaces. Under the proposed 60 Hz profile, 9/16.67 is approximately 54\% graphics-engine occupancy; 3/16.67 is 18\% of the encoder engine. These are separate resource demands. Measure with device counters, FFmpeg progress and guest CPU counters during a fixed camera route. Record GPU clocks, VRAM, model fit and driver. A growing capture backlog or sustained encoder speed below $1\times$ fails the candidate media profile.
 
@@ -92,7 +137,8 @@ The original socket-backed keyboard overwrote its HID state and cleared its pend
 
 \textbf{Method.} QEMU 8.2 xHCI, TCG, one guest vCPU, 256 MiB, Linux 6.12.118, loopback UDP, and no QUIC snapshots or injected loss. A host program times its send through the real daemon, Unix socket, QEMU, guest evdev and one-byte serial acknowledgment back to the host. This single-clock elapsed time bounds guest arrival from above and includes the return observer. An isolated tap waits for the press ACK and then a random 1--15 ms before release. A burst sends press and release consecutively. Each row pools two VM boots, 200 taps per workload per boot, or 800 expected transitions. All 800 arrived in order in each row. Percentiles use nearest rank.
 
-\begin{center}\begin{tabular}{@{}llrrrrr@{}}\toprule
+\begin{center}\captionof{table}{Loopback send-to-guest-ACK latency (ms) by polling interval and input workload. Each row covers 800 confirmed transitions; the final column counts responses above 8.33 ms.}\label{tab:poll}
+\begin{tabular}{@{}llrrrrr@{}}\toprule
 Poll & Workload & p50 & p95 & p99 & Max & $>8.33$ ms\\\midrule
 8 ms & Isolated & 0.450 & 5.260 & 6.368 & 35.011 & 1/800\\
 1 ms & Isolated & 0.464 & 0.883 & 4.106 & 121.534 & 3/800\\
@@ -102,7 +148,8 @@ Poll & Workload & p50 & p95 & p99 & Max & $>8.33$ ms\\\midrule
 The largest 1 ms isolated outlier reached the daemon in 0.031 ms. The remaining delay occurred somewhere between daemon receive and the observer on the return path. A 1 ms endpoint interval improved burst p95 substantially, while a rare 121.534 ms response remained. KVM, sustained encoding load and transport loss require separate measurements.
 
 \textbf{CPU interference.} With 1 ms polling, pin the sender, daemon, QEMU and ACK reader to CPU 2. Run one continuously runnable process on CPU 2 or CPU 3. Both arrangements used two VM boots in balanced order.
-\begin{center}\begin{tabular}{@{}llrrr@{}}\toprule
+\begin{center}\captionof{table}{Effect of background CPU placement at 1 ms USB polling. Values are send-to-guest-ACK latencies in milliseconds, pooled over two boots per placement.}\label{tab:cpu}
+\begin{tabular}{@{}llrrr@{}}\toprule
 Background load & Workload & p95 (ms) & p99 (ms) & Max (ms)\\\midrule
 Same CPU & Isolated & 0.905 & 3.426 & 9.451\\
 Other CPU & Isolated & 0.906 & 3.332 & 47.570\\
@@ -128,16 +175,19 @@ The $>8.33$ ms column is retained as an elapsed-time threshold for continuity wi
 \newpage
 \head{Sources and replication materials}
 \begin{enumerate}
-\item CSC547 cloud-architecture project report, sections 5.4, 6.5 and the renderer supplement. Local course materials: \path{Project/csc547-cloud-gaming-report.md}. The reference architecture used a remote GPU worker and a laptop decoder; its Cornell measurements describe different workloads.
+\item Linux kernel documentation. \href{https://www.kernel.org/doc/html/latest/input/event-codes.html}{Input event codes}, \texttt{EV\_KEY}. Press, release and autorepeat have distinct event values.
+
 \item P. Pazzaglia et al. \emph{Physics-Driven Real-Time CPS Challenge}. RTAS 2026. \href{https://doi.org/10.1109/RTAS68450.2026.00029}{RTAS paper}; \href{https://github.com/boschresearch/CPSChallenge}{Bosch challenge and FMU}.
 \item V. Nigade, P. Bauszat, H. Bal and L. Wang. \emph{Inference serving with end-to-end latency SLOs over dynamic edge networks}. Real-Time Systems 60, 239--290, 2024. \href{https://doi.org/10.1007/s11241-024-09418-4}{Paper and evaluation}.
 \item S. Wang, E. Bini, Q. Deng and M. Maggio. \emph{Jitter Propagation in Task Chains}. RTSS 2025. \href{https://doi.org/10.1109/RTSS66672.2025.00017}{Paper}.
 \item Y. Li et al. \emph{Dissecting and Streamlining the Interactive Loop of Mobile Cloud Gaming}. NSDI 2025. \href{https://www.usenix.org/conference/nsdi25/presentation/li-yang}{USENIX paper}.
 \item QuicKeys baseline \texttt{3d6edb6}, \path{docs/report_single.tex} and \path{results_next/report_results.json}. Corrected local results and traces: \path{results_rtos/guest-auxtimes.csv.gz}.
 \item Khronos glTF Sample Assets, Crytek Sponza. Pin \texttt{4995a638c96dbc94376d3d6164e70fee3ac7f7a2}. \href{https://github.com/KhronosGroup/glTF-Sample-Assets/tree/4995a638c96dbc94376d3d6164e70fee3ac7f7a2/Models/Sponza}{Asset provenance and terms}; \href{https://docs.blender.org/manual/en/4.5/render/eevee/introduction.html}{Blender EEVEE manual}; \href{https://ffmpeg.org/ffmpeg-devices.html}{FFmpeg capture devices}.
-\item CSC714: \emph{01-Intro}, slides 28--33 (task terminology); \emph{09-resources} (blocking and priority inversion); \emph{10-mixed-jobs\_wSS}, slides 29--30 (fixed-priority sporadic-server consumption and replenishment).
+\item B. Sprunt, L. Sha and J. Lehoczky. \emph{Scheduling Sporadic and Aperiodic Events in a Hard Real-Time System}. CMU/SEI-89-TR-011, 1989. \href{https://www.sei.cmu.edu/library/scheduling-sporadic-and-aperiodic-events-in-a-hard-real-time-system/}{Sporadic Server algorithm}.
+
 \item \href{https://www.rfc-editor.org/rfc/rfc7679}{RFC 7679}, A One-Way Delay Metric for IPPM, sections 3.6--3.7. \href{https://www.rfc-editor.org/rfc/rfc2681}{RFC 2681}, A Round-trip Delay Metric for IPPM.
+\item Linux man-pages project. \href{https://man7.org/linux/man-pages/man7/sched.7.html}{\texttt{sched(7)}}, fixed-priority preemption and \texttt{SCHED\_FIFO}.
 \end{enumerate}
 \subh{How to reproduce}
-The branch runbook \path{docs/keyboard-response-rt.md} lists the host, guest and laptop commands. \path{renderer/fetch_sponza.py} retrieves the pinned model and original metadata. \path{renderer/sponza_view.py} builds the scene and camera; \path{renderer/stream_x11.sh} sends the return stream. \path{client/camera_keys.py} drives live or replayed camera input. For latency, \path{scripts/bench_guest_keys.py} pairs A-key edges with the existing \path{scripts/guest_key_ack.c} observer. The local control-path results on page 5 are the only historical performance numbers in this report; illustrative budgets, workload targets and geographical tiers are experimental settings.
+The branch runbook \path{docs/keyboard-response-rt.md} lists the host, guest and laptop commands. \path{renderer/fetch_sponza.py} retrieves the pinned model and original metadata. \path{renderer/sponza_view.py} builds the scene and camera; \path{renderer/stream_x11.sh} sends the return stream. \path{client/camera_keys.py} drives live or replayed camera input. For latency, \path{scripts/bench_guest_keys.py} pairs A-key edges with the existing \path{scripts/guest_key_ack.c} observer. The local control-path results in Tables~\ref{tab:poll} and~\ref{tab:cpu} are the only historical performance numbers in this report; illustrative budgets, workload targets and geographical tiers are experimental settings.
 \end{document}
