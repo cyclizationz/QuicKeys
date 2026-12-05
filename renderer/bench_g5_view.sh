@@ -1,25 +1,37 @@
 #!/usr/bin/env bash
-# Bounded local-media control on the dedicated G5 display. Invoke via bash.
+# Bounded NVENC control using a dedicated display or the local Blender window.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ ${1:-} == --headless ]]; then exec bash renderer/g5_headless_x.sh; fi
-if (( $# )); then echo "Usage: bash renderer/bench_g5_view.sh [--headless]" >&2; exit 2; fi
+mode=dedicated
+if [[ ${1:-} == --local ]]; then mode=local; shift; fi
+if (( $# )); then echo "Usage: bash renderer/bench_g5_view.sh [--local|--headless]" >&2; exit 2; fi
 export DISPLAY=${DISPLAY:-:0}
 umask 077
+nvidia-smi -L || { echo "Run from a terminal with access to the NVIDIA device." >&2; exit 1; }
 out=$(mktemp -d "${HOME}/qk1080-results.XXXXXXXX")
 echo "Trial directory: $out"
 nvidia-smi --query-gpu=name,driver_version --format=csv > "$out/device.csv"
 cat "$out/device.csv"
-for pair in xdpyinfo:x11-utils glxinfo:mesa-utils blender:blender ffmpeg:ffmpeg ffprobe:ffmpeg; do
+tools=(xdpyinfo:x11-utils blender:blender ffmpeg:ffmpeg ffprobe:ffmpeg)
+if [[ "$mode" == local ]]; then tools+=(xdotool:xdotool xwininfo:x11-utils); else tools+=(glxinfo:mesa-utils); fi
+for pair in "${tools[@]}"; do
     if ! command -v "${pair%%:*}" >/dev/null; then
         echo "Missing ${pair%%:*} (Ubuntu package ${pair#*:}). Display $DISPLAY has not been verified." >&2
         exit 1
     fi
 done
-xdpyinfo > "$out/display.txt" || { echo "Cannot access $DISPLAY with this login. For a headless G5 use --headless." >&2; exit 1; }
-grep -Eq 'dimensions: +1920x1080 pixels' "$out/display.txt" || { echo "Trial requires a 1920x1080 X11 display" >&2; exit 1; }
-glxinfo -B > "$out/glx.txt"
-grep -Ei 'OpenGL renderer string:.*NVIDIA' "$out/glx.txt" || { echo "Display did not report an NVIDIA renderer" >&2; exit 1; }
+xdpyinfo > "$out/display.txt" || { echo "Cannot access $DISPLAY with this login." >&2; exit 1; }
+blender_cmd=(blender)
+if [[ "$mode" == local ]]; then
+    # Use an X11 window on XWayland so capture can select the benchmark PID.
+    blender_cmd=(env WAYLAND_DISPLAY=quickeys-unused-wayland-socket __NV_PRIME_RENDER_OFFLOAD=1
+                 __GLX_VENDOR_LIBRARY_NAME=nvidia blender --gpu-backend opengl)
+else
+    grep -Eq 'dimensions: +1920x1080 pixels' "$out/display.txt" || { echo "Trial requires a 1920x1080 X11 display" >&2; exit 1; }
+    glxinfo -B > "$out/glx.txt"
+    grep -Ei 'OpenGL renderer string:.*NVIDIA' "$out/glx.txt" || { echo "Display did not report an NVIDIA renderer" >&2; exit 1; }
+fi
 asset=${QK_SCENE_DIR:-"$HOME/quickeys-assets/Sponza"}
 scene="$asset/glTF/Sponza.gltf"
 if ! python3 - "$scene" <<'PY'
@@ -43,7 +55,7 @@ cleanup() {
     done
 }
 trap cleanup EXIT
-blender --factory-startup -W --python-exit-code 1 --python renderer/sponza_view.py -- "$scene" > "$out/blender.log" 2>&1 &
+"${blender_cmd[@]}" --factory-startup -W --python-exit-code 1 --python renderer/sponza_view.py -- "$scene" > "$out/blender.log" 2>&1 &
 blender_pid=$!
 for ((i=0;i<180;i++)); do
     grep -q 'QuicKeys: camera controls active' "$out/blender.log" && break
@@ -51,11 +63,26 @@ for ((i=0;i<180;i++)); do
     sleep 1
 done
 grep -q 'QuicKeys: camera controls active' "$out/blender.log" || { echo "Viewport did not become ready" >&2; exit 1; }
+if [[ "$mode" == local ]]; then
+    grep -Ei 'QuicKeys: viewport GPU.*NVIDIA' "$out/blender.log" || { echo "Blender did not report an NVIDIA viewport; see $out/blender.log" >&2; exit 1; }
+    window=
+    while read -r candidate; do
+        [[ "$candidate" =~ ^[1-9][0-9]*$ ]] || continue
+        [[ "$(xdotool getwindowpid "$candidate" 2>/dev/null)" == "$blender_pid" ]] || continue
+        xwininfo -id "$candidate" > "$out/window.txt" || continue
+        if awk '/Width:/ {w=$2} /Height:/ {h=$2} END {exit !(w>=1920 && h>=1080)}' "$out/window.txt"; then
+            window=$candidate; break
+        fi
+    done < <(xdotool search --all --onlyvisible --pid "$blender_pid" --class '[Bb]lender' || true)
+    if [[ -z "$window" ]]; then echo "No visible Blender X11 window at least 1920x1080 owned by PID $blender_pid" >&2; exit 1; fi
+    export QK_CAPTURE_WINDOW=$window
+    echo "Capturing the benchmark window $window. Keep it visible during warmup and capture."
+fi
 sleep 30
 kill -0 "$blender_pid"
 nvidia-smi dmon -s umt -d 1 > "$out/gpu.log" 2>&1 &
 monitor_pid=$!
-python3 - "$out" <<'PY'
+python3 - "$out" "$mode" <<'PY'
 import json, os, subprocess, sys, time
 from pathlib import Path
 out = Path(sys.argv[1])
@@ -72,7 +99,10 @@ frames = int(info["nb_read_frames"])
 if (info["width"], info["height"], info["codec_name"], frames) != (1920,1080,"h264",3600):
     raise RuntimeError(f"Unexpected encoded output: {info}")
 summary = dict(stream=info, capture_encode_wall_s=elapsed, output_pictures_per_s=frames/elapsed,
-               mpegts_bytes=(out/"viewport.ts").stat().st_size, endpoint="local file on G5")
+               mpegts_bytes=(out/"viewport.ts").stat().st_size, endpoint="file on render host", capture_mode=sys.argv[2],
+               gpu=(out/"device.csv").read_text().splitlines()[1:],
+               viewport_gpu=next((line for line in (out/"blender.log").read_text().splitlines()
+                                  if "QuicKeys: viewport GPU" in line), None))
 (out/"summary.json").write_text(json.dumps(summary, indent=2)+"\n")
 print(json.dumps(summary, indent=2))
 PY

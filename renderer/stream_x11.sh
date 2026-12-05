@@ -10,6 +10,11 @@ case "$encoder" in
     libx264) options=(-preset ultrafast -tune zerolatency) ;;
     *) echo "Choose h264_nvenc or libx264" >&2; exit 2 ;;
 esac
+capture_window=()
+if [[ -n "${QK_CAPTURE_WINDOW:-}" ]]; then
+    [[ "$QK_CAPTURE_WINDOW" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid X11 window ID" >&2; exit 2; }
+    capture_window=(-window_id "$QK_CAPTURE_WINDOW")
+fi
 progress=()
 limit=()
 if [[ -n "${QK_PROGRESS:-}" ]]; then
@@ -25,7 +30,7 @@ if [[ -n "${QK_LOCAL_TS:-}" ]]; then
     destination=$QK_LOCAL_TS
     file_options=(-nostdin -n)
 fi
-exec ffmpeg "${file_options[@]}" "${progress[@]}" -hide_banner -f x11grab -draw_mouse 0 -framerate 60 \
+exec ffmpeg "${file_options[@]}" "${progress[@]}" -hide_banner -f x11grab "${capture_window[@]}" -draw_mouse 0 -framerate 60 \
   -video_size "${CAPTURE_SIZE:-1920x1080}" -i "${DISPLAY:?Set the guest X11 display}+0,0" \
   "${limit[@]}" -an -pix_fmt yuv420p -c:v "$encoder" "${options[@]}" -bf 0 -g 60 \
   -b:v "${rate}k" -maxrate "${rate}k" -bufsize "$((rate / 4))k" \

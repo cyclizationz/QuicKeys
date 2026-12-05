@@ -266,9 +266,9 @@ Keep B and its patched guest fixed. Use the existing laptop on the LAN, then the
 
 \newpage
 \subh{6.1 Estimating a network interruption from the G5 trace}
-For the graphics trial the G5 hosts Sponza and sends video to the laptop. Probe each direction independently while the camera replay runs. This deployment also permits a separate input-only probe without moving the patched guest. A probe is a 32-byte UDP payload with a session ID, sequence number and sender monotonic timestamp. Send one every $T=1000/60$ ms on an open-loop schedule. Keep receiver timestamps at the application boundary. Use each clock only for differences on that endpoint.
+The primary renderer is the local Ryzen 7 9800X3D workstation with a PCI-visible GeForce RTX 5070 Ti. The US-East G5 supplies the remote endpoint. Input travels from the G5 to the workstation; video travels back to the G5. Use the native desktop first for the graphics control and the patched guest observer for keyboard-delivery trials. For either direction, send one 32-byte UDP probe with session ID, sequence number and sender timestamp every $T=1000/60$ ms. Timestamp receipt at the application boundary. Use each clock only for differences on that endpoint.
 
-Let $i$ and $j$ be consecutive arrivals that advance the largest sequence number seen. Let $s_i,s_j$ be their embedded send times and $g_i,g_j$ their G5 receipt times for an uplink run. The following quantities are in ms:
+Let $i$ and $j$ be consecutive arrivals that advance the largest sequence number seen. Let $s_i,s_j$ be their embedded send times and $g_i,g_j$ their receiver timestamps (G5 on the video direction, workstation on the input direction). The following quantities are in ms:
 \[
  G=g_j-g_i,\quad k=j-i-1,\quad e=(s_j-s_i)-(k+1)T,\quad
  v=G-(s_j-s_i).
@@ -279,9 +279,9 @@ $G$ is the time without a newer observation. At recovery, $k$ intermediate probe
 \]
 For example, if sequence 10 is followed by 14 after 75 ms, and their sends are 66.67 ms apart, three missed opportunities contribute 50 ms and delay variation contributes 8.33 ms. Estimated excess interruption is 58.33 ms. This example illustrates the calculation; a carrier outage, packet loss, reordering and a delayed receiving process can produce similar gaps. Interruptions shorter than the sampling interval can fall between probes. A probe outage also cannot establish when a reliable QUIC snapshot completed.
 
-\textbf{A control that exposes false attribution.} In a 180-probe loopback check all probes arrived. The largest fresh gap was 18.192 ms. Its excess over one period was 1.526 ms, and measured sender slip was 1.535 ms. The sender-adjusted estimate was zero for that gap. Report per-block largest and p95 completed gaps, late arrivals, unobserved packets and trailing misses. Retain a completely silent block as censored. The G5 receiver can estimate completed uplink gaps from its own log. Downlink or decoded-video interruption needs a laptop observation returned to the G5 or saved separately. A G5 send log alone cannot observe a client stall.
+\textbf{A control that exposes false attribution.} In a 180-probe loopback check all probes arrived. The largest fresh gap was 18.192 ms. Its excess over one period was 1.526 ms, and measured sender slip was 1.535 ms. The sender-adjusted estimate was zero for that gap. Report per-block largest and p95 completed gaps, late arrivals, unobserved packets and trailing misses. Retain a completely silent block as censored. The G5 can calculate completed gaps for workstation-to-G5 traffic from receipt timestamps and embedded send times. The input direction requires the corresponding receiver log on the workstation. A G5 send log alone cannot observe an interruption at the workstation.
 
-\textbf{Testing the 1080p60 profile.} Compare the bounded G5 X11/NVENC sender, an instrumented receiver and simultaneous bidirectional probes, first on an unloaded route, then during Sponza streaming. Keep sender elapsed time, output picture count, encoder activity and receiver decoded count. A G5-only CPU/GPU-control trial and a streamed viewport trial have different endpoints. The following page records the local software control while the A10G endpoint is pending.
+\textbf{Testing the 1080p60 profile.} First capture the workstation's Sponza window and time 3,600 NVENC output pictures to a local file. Then compare the same rendering workload while streaming to the G5 with probes active in both directions. Record sender elapsed time, output counts, encoder activity and decoded counts at the receiver. The following page records the software control. The workspace had no accessible GPU device or graphical display for a timed RTX 5070 Ti result.
 
 \newpage
 \subh{6.2 Full-resolution Sponza control results}
@@ -296,11 +296,11 @@ Job & Wall time (s) & CPU time (CPU-s) & Mean cores \\\midrule
 2 & 125.878 & 908.588 & 7.22 \\
 \bottomrule\end{tabular}
 \end{center}
-Each observed draw exceeded the 16.67 ms deadline. The two subsequent jobs together completed at 0.0079 draws/s. This rejects the 60-draw/s target for this software profile. It does not establish the interactive A10G viewport rate.
+Each observed draw exceeded the 16.67 ms deadline. The two subsequent jobs together completed at 0.0079 draws/s. This rejects the 60-draw/s target for this software profile. The interactive RTX 5070 Ti viewport requires a hardware run.
 
 \textbf{Video-path control.} On six other logical CPUs we repeated the first completed Sponza image, converted to 4:2:0, used x264 ultrafast/zerolatency with a 12 Mbit/s target, and muxed to MPEG-TS. An independent probe verified 600 decoded 1920 by 1080 pictures tagged 60 Hz. The unpaced encode/mux run took 1.533 s (391.4 pictures/s); a separate unpaced demux/decode took 0.287 s. The picture was static, and this path used neither live X11 capture, NVENC nor the WAN. It shows how codec throughput can exceed 60 pictures/s even while the renderer misses its target by orders of magnitude.
 
-\textbf{Regional replication.} Retain the US-East host for the first paired graphics and network measurement. Stop/start preserves its attached EBS volumes in place. Starting an instance in a different region requires a separate launch. Reinstall from versioned sources and re-fetch the pinned public assets, or copy a suitable EBS-backed AMI into the destination region to preserve the environment. Save unique traces or assets from instance-store storage before stopping. The interruption estimator needs only the small sequence/timestamp logs. See the runbook for AWS lifecycle and AMI documentation.
+\textbf{Regional replication.} Keep the renderer fixed on the workstation and use US-East as the first remote endpoint. Stop/start preserves its attached EBS volumes in place. Starting an instance in a different region requires a separate launch. Reinstall from versioned sources and re-fetch the pinned public assets, or copy a suitable EBS-backed AMI into the destination region to preserve the environment. Save unique traces or assets from instance-store storage before stopping. The interruption estimator needs only the small sequence/timestamp logs. See the runbook for AWS lifecycle and AMI documentation.
 
 \newpage
 \head{Sources and replication materials}
