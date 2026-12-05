@@ -1,0 +1,61 @@
+{
+  "expected": 56,
+  "observed": 62,
+  "snapshot_count": 6726,
+  "omitted_holds": [
+    4,
+    8,
+    12,
+    16,
+    20,
+    24,
+    28
+  ],
+  "hid_equals_dispatch": true,
+  "arrival_order_reproduces_dispatch": true,
+  "revision_replay_count": 56,
+  "revision_replay_exact": true,
+  "stale_state_changes": [
+    {
+      "host_ns": 71066906110613,
+      "kind": "snapshot",
+      "revision": 0,
+      "newer_revision": 1,
+      "hold": 1,
+      "changes": [
+        [
+          "W",
+          "RELEASE"
+        ]
+      ]
+    },
+    {
+      "host_ns": 71070907800516,
+      "kind": "snapshot",
+      "revision": 4,
+      "newer_revision": 5,
+      "hold": 3,
+      "changes": [
+        [
+          "W",
+          "RELEASE"
+        ]
+      ]
+    },
+    {
+      "host_ns": 71110916876803,
+      "kind": "snapshot",
+      "revision": 44,
+      "newer_revision": 45,
+      "hold": 23,
+      "changes": [
+        [
+          "W",
+          "RELEASE"
+        ]
+      ]
+    }
+  ],
+  "conflicting_snapshots": 33,
+  "covered_edges": 0
+}

@@ -9,8 +9,10 @@ import shlex
 import signal
 import socket
 import sys
+import struct
 import time
 
+from snapshot_order import InputOrder, RECORD
 from aioquic.asyncio import connect
 from aioquic.quic.configuration import QuicConfiguration
 
@@ -48,12 +50,12 @@ async def probe(a):
             reader, writer = await conn.create_stream()
             writer.write(token.encode())
             payload = await reader.read()
-            if not payload or len(payload) % 52:
+            if not payload or len(payload) % RECORD.size:
                 raise RuntimeError('probe received an incomplete snapshot stream')
             writer.write(b'K')
             await writer.drain()
             end = json.loads(await source.stdout.readline())
-            if end.get('snapshots') != len(payload) // 52 or await source.wait():
+            if end.get('snapshots') != len(payload) // RECORD.size or await source.wait():
                 raise RuntimeError('probe failed snapshot count check')
         print('Authenticated QUIC/UDP probe passed.', flush=True)
     finally:
@@ -85,6 +87,7 @@ async def trial(a, hid):
             intents = []
             end = {}
             received = 0
+            order = InputOrder()
 
             async def edges(trace):
                 async for line in source.stdout:
@@ -95,7 +98,10 @@ async def trial(a, hid):
                     if row['kind'] != 'edge':
                         raise ValueError('unexpected source record')
                     row['host_ns'] = time.monotonic_ns()
-                    if not row['omit']:
+                    if row['revision'] != len(intents) + 1:
+                        raise ValueError('nonconsecutive source intention revision')
+                    row['forwarded'] = not row['omit'] and order.edge(row['revision'], row['key'], row['down'])
+                    if row['forwarded']:
                         direction = 'down' if row['down'] else 'up'
                         udp.sendto(f"{direction} {row['key']}".encode(), destination)
                     trace.write(json.dumps(row) + '\n')
@@ -109,25 +115,28 @@ async def trial(a, hid):
                     nonlocal received
                     while True:
                         try:
-                            record = await reader.readexactly(52)
+                            record = await reader.readexactly(RECORD.size)
                         except asyncio.IncompleteReadError as exc:
                             if exc.partial:
                                 raise ValueError('truncated snapshot') from exc
                             break
-                        if int.from_bytes(record[:4], 'big') != 1 or int.from_bytes(record[4:8], 'big') != received:
+                        version, seq, ms, mods, bitmap, revision = RECORD.unpack(record)
+                        if version != 2 or seq != received:
                             raise ValueError('snapshot version or sequence mismatch')
-                        trace.write(f"{received},{int.from_bytes(record[8:16],'big')},{time.monotonic_ns()},{record[22]},{record[23]}\n")
-                        udp.sendto(record, destination)
+                        trace.write(f"{seq},{ms},{time.monotonic_ns()},{bitmap[2]},{bitmap[3]},{revision}\n")
+                        merged = order.snapshot(revision, bitmap)
+                        udp.sendto(struct.pack('!IIQI32s', 1, seq, ms, mods, merged), destination)
                         received += 1
                     writer.write(b'K')
                     await writer.drain()
 
                 with (a.out/'snapshot-intents.jsonl').open('x') as it, (a.out/'snapshot-arrivals.csv').open('x') as st:
-                    st.write('seq,source_ms,host_ns,bitmap_byte_2,bitmap_byte_3\n')
+                    st.write('seq,source_ms,host_ns,bitmap_byte_2,bitmap_byte_3,revision\n')
                     await asyncio.gather(edges(it), snapshots(st))
             if await source.wait() or received == 0 or received != end.get('snapshots'):
                 raise RuntimeError('incomplete source or snapshot stream')
             await asyncio.sleep(.5)
+            observation_end = time.monotonic_ns()
         finally:
             if source and source.returncode is None:
                 source.kill()
@@ -142,6 +151,7 @@ async def trial(a, hid):
                     daemon.kill()
                     await daemon.wait()
     records = [json.loads(line) for line in (a.out/'motion-events.jsonl').read_text().splitlines()]
+    records = [r for r in records if r['ns'] <= observation_end]
     dispatch = [(r['key'], r['value']) for r in records if r['kind'] == 'event']
     count = re.search(r'\[benchmark\] snapshots=(\d+)', (a.out/'snapshot-daemon.log').read_text())
     omit = [r['hold'] for r in intents if r['omit']]
@@ -152,6 +162,8 @@ async def trial(a, hid):
               count is not None and int(count[1]) == received)
     summary = dict(endpoint='Blender event dispatch', path='WAN' if a.ssh else 'loopback',
                    holds=a.holds, withheld=omit, expected=len(expected), observed=len(dispatch),
+                   ordering='source-revision-per-key', stale_edges=order.stale_edges,
+                   protected_snapshots=order.protected_snapshots,
                    exact_order=dispatch == expected, snapshots=received, skipped_slots=end['skipped_slots'],
                    first_intent_at_relay_ns=intents[0]['host_ns'] if intents else None,
                    last_dispatch_ns=max((r['ns'] for r in records if r['kind']=='event'), default=None),

@@ -38,13 +38,13 @@ async def course(writer, holds, drop_every):
             key, usage = ('w', 26) if hold % 2 else ('s', 22)
             state[usage // 8] = (1 << (usage % 8)) if down else 0
             omit = not down and drop_every > 0 and hold % drop_every == 0
-            emit(kind='edge', hold=hold, key=key, down=down, omit=omit, due_ns=edge_due, issue_ns=now)
+            emit(kind='edge', revision=edge + 1, hold=hold, key=key, down=down, omit=omit, due_ns=edge_due, issue_ns=now)
             edge += 1
             continue
         if now >= stop:
             break
         if now >= snapshot_due:
-            writer.write(struct.pack('!IIQI32s', 1, seq, now // 1_000_000, 0, bytes(state)))
+            writer.write(struct.pack('!IIQI32sI', 2, seq, now // 1_000_000, 0, bytes(state), edge))
             await writer.drain()
             seq += 1
             next_slot = max(slot + 1, (now - epoch) * 120 // 1_000_000_000 + 1)
