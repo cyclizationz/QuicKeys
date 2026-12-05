@@ -22,8 +22,12 @@ for pair in "${tools[@]}"; do
     fi
 done
 xdpyinfo > "$out/display.txt" || { echo "Cannot access $DISPLAY with this login." >&2; exit 1; }
+window_args=(-W)
 blender_cmd=(blender)
 if [[ "$mode" == local ]]; then
+    if ! grep -Eq 'dimensions: +1920x1080 pixels' "$out/display.txt"; then
+        window_args=(-p 0 0 1920 1080)
+    fi
     # Use an X11 window on XWayland so capture can select the benchmark PID.
     blender_cmd=(env WAYLAND_DISPLAY=quickeys-unused-wayland-socket __NV_PRIME_RENDER_OFFLOAD=1
                  __GLX_VENDOR_LIBRARY_NAME=nvidia blender --gpu-backend opengl)
@@ -69,7 +73,14 @@ cleanup() {
     done
 }
 trap cleanup EXIT
-"${blender_cmd[@]}" --factory-startup -W --python-exit-code 1 --python renderer/sponza_view.py -- "$scene" > "$out/blender.log" 2>&1 &
+# Seed preferences in the trial directory so first-run setup and the startup
+# splash stay off without changing the desktop user's Blender profile.
+export BLENDER_USER_CONFIG="$out/blender-config"
+mkdir "$BLENDER_USER_CONFIG"
+blender -b --factory-startup --python-exit-code 1 --python-expr \
+    'import bpy; bpy.context.preferences.view.show_splash = False; assert "FINISHED" in bpy.ops.wm.save_userpref()' > "$out/profile.log" 2>&1
+[[ -s "$BLENDER_USER_CONFIG/userpref.blend" ]] || { echo "Missing trial preferences; see $out/profile.log" >&2; exit 1; }
+"${blender_cmd[@]}" "${window_args[@]}" --python-exit-code 1 --python renderer/sponza_view.py -- "$scene" > "$out/blender.log" 2>&1 &
 blender_pid=$!
 for ((i=0;i<180;i++)); do
     grep -q 'QuicKeys: camera controls active' "$out/blender.log" && break
@@ -84,16 +95,21 @@ if [[ "$mode" == local ]]; then
         [[ "$candidate" =~ ^[1-9][0-9]*$ ]] || continue
         [[ "$(xdotool getwindowpid "$candidate" 2>/dev/null)" == "$blender_pid" ]] || continue
         xwininfo -id "$candidate" > "$out/window.txt" || continue
-        if awk '/Width:/ {w=$2} /Height:/ {h=$2} END {exit !(w>=1920 && h>=1080)}' "$out/window.txt"; then
+        if awk '/Width:/ {w=$2} /Height:/ {h=$2} END {exit !(w==1920 && h==1080)}' "$out/window.txt"; then
             window=$candidate; break
         fi
     done < <(xdotool search --all --onlyvisible --pid "$blender_pid" --class '[Bb]lender' || true)
-    if [[ -z "$window" ]]; then echo "No visible Blender X11 window at least 1920x1080 owned by PID $blender_pid" >&2; exit 1; fi
+    if [[ -z "$window" ]]; then echo "Expected an exact 1920x1080 Blender window for PID $blender_pid. See $out/window.txt" >&2; exit 1; fi
     export QK_CAPTURE_WINDOW=$window
     echo "Capturing the benchmark window $window. Keep it visible during warmup and capture."
 fi
 sleep 30
 kill -0 "$blender_pid"
+preview_args=()
+if [[ "$mode" == local ]]; then preview_args=(-window_id "$window"); fi
+ffmpeg -nostdin -v error -f x11grab "${preview_args[@]}" -draw_mouse 0 -video_size 1920x1080 \
+    -i "$DISPLAY+0,0" -frames:v 1 -vf scale=960:540 "$out/preview.jpg"
+echo "Review viewport framing and overlays in $out/preview.jpg"
 nvidia-smi dmon -s umt -d 1 > "$out/gpu.log" 2>&1 &
 monitor_pid=$!
 if (( ${#trial_args[@]} )); then

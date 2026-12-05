@@ -1,0 +1,117 @@
+{
+  "camera": {
+    "kind": "result",
+    "status": "passed",
+    "path": "SSH forward and ACK, workstation loopback UDP",
+    "observations": [
+      {
+        "kind": "pose",
+        "edge": "down",
+        "hid_ns": 44752127536227,
+        "event_ns": 44752127610249,
+        "pose_ns": 44752148691787,
+        "xyz": [
+          -8.468817710876465,
+          0.3095245361328125,
+          0.6065708994865417
+        ],
+        "forward_travel": 0.05237865447998047,
+        "moving_ticks": 1,
+        "stationary_ticks": 0,
+        "id": "1-down",
+        "source_send_ns": 2282576447577,
+        "source_ack_ns": 2282678757528,
+        "confirmation_ms": 102.309951
+      },
+      {
+        "kind": "pose",
+        "edge": "up",
+        "hid_ns": 44752527949813,
+        "event_ns": 44752528031449,
+        "pose_ns": 44752566399284,
+        "xyz": [
+          -7.52794885635376,
+          0.3095245361328125,
+          0.6065708994865417
+        ],
+        "forward_travel": 0.9932475090026855,
+        "moving_ticks": 23,
+        "stationary_ticks": 2,
+        "id": "1-up",
+        "source_send_ns": 2282928910655,
+        "source_ack_ns": 2283092105140,
+        "confirmation_ms": 163.194485
+      },
+      {
+        "kind": "pose",
+        "edge": "down",
+        "hid_ns": 44752733019589,
+        "event_ns": 44752733112497,
+        "pose_ns": 44752744067477,
+        "xyz": [
+          -7.500629901885986,
+          0.3095245361328125,
+          0.6065708994865417
+        ],
+        "forward_travel": 0.027318954467773438,
+        "moving_ticks": 1,
+        "stationary_ticks": 0,
+        "id": "2-down",
+        "source_send_ns": 2283192257436,
+        "source_ack_ns": 2283278094727,
+        "confirmation_ms": 85.837291
+      },
+      {
+        "kind": "pose",
+        "edge": "up",
+        "hid_ns": 44753449647511,
+        "event_ns": 44753449724488,
+        "pose_ns": 44753474730172,
+        "xyz": [
+          -5.750301837921143,
+          0.3095245361328125,
+          0.6065708994865417
+        ],
+        "forward_travel": 1.7776470184326172,
+        "moving_ticks": 42,
+        "stationary_ticks": 2,
+        "id": "2-up",
+        "source_send_ns": 2283928255300,
+        "source_ack_ns": 2284003984119,
+        "confirmation_ms": 75.728819
+      }
+    ]
+  },
+  "media": {
+    "stream": {
+      "codec_name": "h264",
+      "width": 1920,
+      "height": 1080,
+      "nb_read_frames": "3600"
+    },
+    "capture_encode_wall_s": 60.24926407699968,
+    "output_pictures_per_s": 59.75176718173907,
+    "mpegts_bytes": 92649408,
+    "endpoint": "file on render host",
+    "capture_mode": "local",
+    "gpu": [
+      "NVIDIA GeForce RTX 5070 Ti, 615.71.09"
+    ],
+    "viewport_gpu": "QuicKeys: viewport GPU NVIDIA Corporation / NVIDIA GeForce RTX 5070 Ti/PCIe/SSE2"
+  },
+  "window_px": [
+    3840,
+    2160
+  ],
+  "capture_origin_px": [
+    0,
+    0
+  ],
+  "reviewed_media_times_s": [
+    0,
+    4,
+    30,
+    59
+  ],
+  "visual_review": "All four samples show Sponza and part of the startup splash. Only the upper-left quarter of the Blender window was captured."
+}

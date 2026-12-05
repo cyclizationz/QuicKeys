@@ -304,13 +304,32 @@ Each observed draw exceeded the 16.67 ms deadline. The two subsequent jobs toget
 
 \newpage
 \subh{6.3 Did the remote key move the camera?}
-The local RTX 5070 Ti viewport produced a verifiable partial recording: 1,857 decodable H.264 pictures at 1920 by 1080, with 30.95 s of output. The 3,600-picture block was incomplete. Its moving light produces scene changes even when the camera is stationary. Verifying a keyboard action therefore requires an observation of the camera transform.
+An earlier local RTX 5070 Ti viewport run produced a partial recording: 1,857 decodable H.264 pictures at 1920 by 1080, with 30.95 s of output. The 3,600-picture block was incomplete. Its moving light produces scene changes even when the camera is stationary. Verifying a keyboard action therefore requires an observation of the camera transform.
 
 \textbf{Source and observation.} Run a headless simulator and stopwatch on the G5. Send W down, wait for a positive camera observation, hold W, then send W up. Two trials hold for 250 and 650 ms after the first confirmation. The local UDP daemon generates the keyboard HID report. A private Blender adapter converts the W state into a window event; the existing camera handler updates its held-key set. The observer reads camera position and orientation on timer ticks. A press passes when displacement projected onto the viewing direction is positive. A release passes after two consecutive stationary ticks with no held movement key, following multiple observed movement ticks. Failure to change camera state, unexpected input, inconsistent event order or a missing confirmation fails the trial.
 
 \textbf{Timing boundary.} Only one command is outstanding. Its identifier matches the next expected HID transition and its pose confirmation. The G5 computes $R_{\rm pose}=t_{\rm ack,G}-t_{\rm send,G}$ on a single clock. The workstation logs its own HID-read, key-handler and pose timestamps, allowing those intervals to be inspected independently. Forward commands may travel over SSH followed by loopback UDP, or directly over a private UDP path from the G5. The ACK returns over SSH in both cases. The stop test includes up to multiple timer periods; the measured endpoint is the camera transform. Guest USB delivery, displayed pixels and snapshot repair require separate trials.
 
-\textbf{Functional control.} The first controller mapped W to local negative Y. Blender's camera looks along local negative Z. The revised mapping was tested on the actual Sponza camera with the ordinary UDP daemon, a local simulator and manually dispatched events in background Blender. The two holds advanced 0.708 and 1.666 scene units along the view direction over 16 and 39 moving ticks. Each release produced two stationary ticks. Omitting the release event in a separate control left the release unconfirmed. A native desktop event-loop run and G5 round trips are separate measurements.
+\textbf{Functional control.} The first controller mapped W to local negative Y. Blender's camera looks along local negative Z. The revised mapping was tested on the actual Sponza camera with the ordinary UDP daemon, a local simulator and manually dispatched events in background Blender. The two holds advanced 0.708 and 1.666 scene units along the view direction over 16 and 39 moving ticks. Each release produced two stationary ticks. Omitting the release event in a separate control left the release unconfirmed. The following run used the native desktop event loop and the remote simulator.
+
+
+\textbf{Completed G5-to-workstation trial.} Both W presses advanced the camera and both releases produced two stationary ticks. The two holds advanced 0.993 and 1.778 scene units over 23 and 42 moving ticks. Table~\ref{tab:g5-pose} gives each observation. The release endpoint includes the time needed to confirm two stationary ticks. The four observations cannot establish a latency percentile or worst-case bound.
+
+\captionof{table}{Scripted W transitions during the native Sponza run. The local interval starts when the Blender adapter reads the HID report. The G5 interval starts at command transmission and ends at receipt of the camera confirmation over SSH.}\label{tab:g5-pose}
+\begin{center}
+\begin{tabular}{lrr}
+\toprule
+Transition & Workstation HID read to pose (ms) & G5 send to confirmation (ms)\\
+\midrule
+First press & 21.2 & 102.3\\
+First release & 38.4 & 163.2\\
+Second press & 11.0 & 85.8\\
+Second release & 25.1 & 75.7\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Visual qualification failed.} The local H.264 file contained 3,600 decodable 1920 by 1080 pictures in 60.25 s of capture and encoding (59.75 pictures/s). At 0, 4, 30 and 59 s the encoded image showed Sponza and part of Blender's startup splash. The source window measured 3840 by 2160; X11 captured its upper-left quarter. This run establishes camera motion and stop under the observed load. Clean full-window throughput, first visible response and the effect of the overlay on timing remain unmeasured. The revised launcher seeds a private profile with the splash disabled, requires exact local window dimensions, and saves a viewport preview after warmup.
 
 \newpage
 \head{Sources and replication materials}
