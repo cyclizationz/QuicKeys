@@ -1,0 +1,59 @@
+"""Load Sponza and check HID-to-pose control with manually dispatched Blender events."""
+from collections import deque
+import json
+import os
+from pathlib import Path
+import runpy
+import socket
+import sys
+import threading
+import time
+from types import SimpleNamespace as NS
+
+# Load the real scene and controller in this interpreter so the test reads the camera object.
+root = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(root/"renderer"), str(root/"scripts")]
+from camera_observer import CameraObserver
+from run_camera_trial import run
+
+view = runpy.run_path(str(root/"renderer/sponza_view.py"))
+out = Path(os.environ["QK_CAMERA_CHECK_OUT"])
+out.mkdir(parents=True, exist_ok=False)
+producer, consumer = socket.socketpair()
+observer = CameraObserver(out, consumer)
+events = deque()
+def enqueue_event(**event):
+    if os.environ.get("QK_CHECK_OMIT_RELEASE") == "1" and event["value"] == "RELEASE":
+        return
+    events.append(NS(**event))
+
+
+window = NS(event_simulate=enqueue_event)
+context = NS(window=window, area=NS(tag_redraw=lambda: None))
+controller = NS(keys=set(), observer=observer, start=time.monotonic(), last=time.monotonic(),
+                lamp_x=view["LAMP"].location.x)
+args = NS(out=out, daemon=Path(os.environ["QK_CAMERA_DAEMON"]), ssh=None, peer=os.environ.get("QK_CHECK_UDP_PEER"),
+          port=0, progress=None)
+errors = []
+
+
+def bridge():
+    try:
+        run(args, producer)
+    except Exception as exc:
+        errors.append(exc)
+
+
+worker = threading.Thread(target=bridge)
+worker.start()
+while worker.is_alive():
+    while events:
+        view["FlyCamera"].modal(controller, context, events.popleft())
+    view["FlyCamera"].modal(controller, context, NS(type="TIMER"))
+    time.sleep(1/60)
+worker.join()
+if errors:
+    raise errors[0]
+result = json.loads((out/"camera-result.json").read_text())
+assert result["status"] == "passed" and len(result["observations"]) == 4
+print("Confirmed two holds and stops against the Blender camera in background mode.")

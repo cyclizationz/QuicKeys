@@ -1,5 +1,6 @@
 """Blender entry point: blender --factory-startup --python sponza_view.py -- SCENE.gltf"""
 import math
+import os
 from pathlib import Path
 import sys
 import time
@@ -54,6 +55,11 @@ class FlyCamera(bpy.types.Operator):
 
     def invoke(self, context, event):
         self.keys = set()
+        self.observer = None
+        if directory := os.environ.get("QK_CAMERA_TRIAL_DIR"):
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from camera_observer import CameraObserver
+            self.observer = CameraObserver(directory)
         self.start = self.last = time.monotonic()
         self.lamp_x = LAMP.location.x
         self.timer = context.window_manager.event_timer_add(1 / 60, window=context.window)
@@ -65,8 +71,12 @@ class FlyCamera(bpy.types.Operator):
             context.window_manager.event_timer_remove(self.timer)
             return {"FINISHED"}
         if event.type == "WINDOW_DEACTIVATE":
+            if self.observer and (self.observer.held or self.observer.phase != "idle"):
+                self.observer.fail("window lost focus during the trial")
             self.keys.clear()
         if event.type in {"W", "A", "S", "D", "Q", "E", "R"}:
+            if self.observer and event.value in {"PRESS", "RELEASE"}:
+                self.observer.event(event.type, event.value, CAMERA.location)
             if event.value == "PRESS":
                 self.keys.add(event.type)
                 if event.type == "R":
@@ -75,6 +85,9 @@ class FlyCamera(bpy.types.Operator):
                 self.keys.discard(event.type)
             return {"RUNNING_MODAL"}
         if event.type == "TIMER":
+            if self.observer:
+                self.observer.poll(context.window)
+                before = CAMERA.location.copy()
             now = time.monotonic()
             dt = min(now - self.last, 0.1)
             self.last = now
@@ -83,6 +96,9 @@ class FlyCamera(bpy.types.Operator):
                             ("S" in self.keys) - ("W" in self.keys)))
             if local.length_squared:
                 CAMERA.location += CAMERA.rotation_euler.to_quaternion() @ local.normalized() * (dt * LENGTH / 12)
+            if self.observer:
+                forward = CAMERA.rotation_euler.to_quaternion() @ Vector((0, 0, -1))
+                self.observer.tick(before, CAMERA.location, forward, self.keys)
             # Keep lighting and shadow work active even between input trials.
             LAMP.location.x = self.lamp_x + LENGTH * 0.06 * math.sin((now - self.start) * 0.7)
             context.area.tag_redraw()

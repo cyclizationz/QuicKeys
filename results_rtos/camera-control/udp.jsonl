@@ -1,0 +1,5 @@
+{"kind": "ready", "block": "udp"}
+{"kind": "pose", "edge": "down", "hid_ns": 44156099908063, "event_ns": 44156116664253, "pose_ns": 44156116708566, "xyz": [-8.479615211486816, 0.3095245361328125, 0.6065708994865417], "forward_travel": 0.041581153869628906, "moving_ticks": 1, "stationary_ticks": 0, "block": "udp"}
+{"kind": "pose", "edge": "up", "hid_ns": 44156368459741, "event_ns": 44156385275682, "pose_ns": 44156402143010, "xyz": [-7.85499906539917, 0.3095245361328125, 0.6065708994865417], "forward_travel": 0.6661972999572754, "moving_ticks": 15, "stationary_ticks": 2, "block": "udp"}
+{"kind": "pose", "edge": "down", "hid_ns": 44156503050173, "event_ns": 44156519862478, "pose_ns": 44156519932419, "xyz": [-7.8132829666137695, 0.3095245361328125, 0.6065708994865417], "forward_travel": 0.04171609878540039, "moving_ticks": 1, "stationary_ticks": 0, "block": "udp"}
+{"kind": "pose", "edge": "up", "hid_ns": 44157175125206, "event_ns": 44157191898468, "pose_ns": 44157208730520, "xyz": [-6.187897205352783, 0.3095245361328125, 0.6065708994865417], "forward_travel": 1.6671018600463867, "moving_ticks": 39, "stationary_ticks": 2, "block": "udp"}

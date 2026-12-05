@@ -47,10 +47,24 @@ PY
 then
     python3 renderer/fetch_sponza.py "$asset"
 fi
+trial_args=()
+if [[ -n "${QK_CAMERA_SSH:-}" || "${QK_CAMERA_CHECK:-0}" == 1 ]]; then
+    export QK_CAMERA_TRIAL_DIR="$out"
+    blender_cmd+=(--enable-event-simulate)
+    camera_daemon=${QK_CAMERA_DAEMON:-"$out/camera-daemon"}
+    if [[ -z ${QK_CAMERA_DAEMON:-} ]]; then
+        g++ -std=c++17 -O2 -pthread -Idaemon/include daemon/src/main.cpp -o "$camera_daemon"
+    fi
+    trial_args=(--daemon "$camera_daemon" --out "$out" --progress "$out/ffmpeg.progress")
+    if [[ -n "${QK_CAMERA_SSH:-}" ]]; then trial_args+=(--ssh "$QK_CAMERA_SSH"); fi
+    if [[ -n "${QK_CAMERA_IDENTITY:-}" ]]; then trial_args+=(--identity "$QK_CAMERA_IDENTITY"); fi
+    if [[ -n "${QK_CAMERA_PEER:-}" ]]; then trial_args+=(--peer "$QK_CAMERA_PEER" --port "${QK_CAMERA_PORT:-4444}"); fi
+fi
+camera_pid=
 blender_pid=
 monitor_pid=
 cleanup() {
-    for pid in "$monitor_pid" "$blender_pid"; do
+    for pid in "$camera_pid" "$monitor_pid" "$blender_pid"; do
         if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi
     done
 }
@@ -82,6 +96,10 @@ sleep 30
 kill -0 "$blender_pid"
 nvidia-smi dmon -s umt -d 1 > "$out/gpu.log" 2>&1 &
 monitor_pid=$!
+if (( ${#trial_args[@]} )); then
+    python3 scripts/run_camera_trial.py "${trial_args[@]}" &
+    camera_pid=$!
+fi
 python3 - "$out" "$mode" <<'PY'
 import json, os, subprocess, sys, time
 from pathlib import Path
@@ -107,3 +125,5 @@ summary = dict(stream=info, capture_encode_wall_s=elapsed, output_pictures_per_s
 print(json.dumps(summary, indent=2))
 PY
 kill -0 "$blender_pid" || { echo "Renderer exited before trial verification" >&2; exit 1; }
+
+if [[ -n "$camera_pid" ]]; then wait "$camera_pid"; fi
