@@ -1,0 +1,194 @@
+[
+  {
+    "summary": {
+      "endpoint": "Blender event dispatch",
+      "path": "WAN",
+      "holds": 28,
+      "withheld": [],
+      "expected": 56,
+      "observed": 56,
+      "ordering": "source-revision-per-key",
+      "stale_edges": 0,
+      "protected_snapshots": 4,
+      "exact_order": true,
+      "snapshots": 6726,
+      "skipped_slots": 0,
+      "first_intent_at_relay_ns": 71434844792714,
+      "last_dispatch_ns": 71490630045330,
+      "daemon_snapshots": 6726,
+      "passed": true
+    },
+    "replay": {
+      "expected": 56,
+      "observed": 56,
+      "snapshot_count": 6726,
+      "omitted_holds": [],
+      "hid_equals_dispatch": true,
+      "arrival_order_reproduces_dispatch": false,
+      "revision_replay_count": 56,
+      "revision_replay_exact": true,
+      "stale_state_changes": [
+        {
+          "host_ns": 71434844824885,
+          "kind": "snapshot",
+          "revision": 0,
+          "newer_revision": 1,
+          "hold": 1,
+          "changes": [
+            [
+              "W",
+              "RELEASE"
+            ]
+          ]
+        }
+      ],
+      "conflicting_snapshots": 4,
+      "covered_edges": 0
+    },
+    "encoded_frames": 3600,
+    "capture_covers_trial": true,
+    "repair_observations": []
+  },
+  {
+    "summary": {
+      "endpoint": "Blender event dispatch",
+      "path": "WAN",
+      "holds": 28,
+      "withheld": [
+        4,
+        8,
+        12,
+        16,
+        20,
+        24,
+        28
+      ],
+      "expected": 56,
+      "observed": 56,
+      "ordering": "source-revision-per-key",
+      "stale_edges": 2,
+      "protected_snapshots": 12,
+      "exact_order": true,
+      "snapshots": 6726,
+      "skipped_slots": 0,
+      "first_intent_at_relay_ns": 71538990661568,
+      "last_dispatch_ns": 71594771077995,
+      "daemon_snapshots": 6726,
+      "passed": true
+    },
+    "replay": {
+      "expected": 56,
+      "observed": 56,
+      "snapshot_count": 6726,
+      "omitted_holds": [
+        4,
+        8,
+        12,
+        16,
+        20,
+        24,
+        28
+      ],
+      "hid_equals_dispatch": true,
+      "arrival_order_reproduces_dispatch": false,
+      "revision_replay_count": 56,
+      "revision_replay_exact": true,
+      "stale_state_changes": [
+        {
+          "host_ns": 71538990686866,
+          "kind": "snapshot",
+          "revision": 0,
+          "newer_revision": 1,
+          "hold": 1,
+          "changes": [
+            [
+              "W",
+              "RELEASE"
+            ]
+          ]
+        },
+        {
+          "host_ns": 71565043116971,
+          "kind": "snapshot",
+          "revision": 26,
+          "newer_revision": 27,
+          "hold": 14,
+          "changes": [
+            [
+              "S",
+              "RELEASE"
+            ]
+          ]
+        },
+        {
+          "host_ns": 71571011222967,
+          "kind": "snapshot",
+          "revision": 32,
+          "newer_revision": 33,
+          "hold": 17,
+          "changes": [
+            [
+              "W",
+              "RELEASE"
+            ]
+          ]
+        }
+      ],
+      "conflicting_snapshots": 12,
+      "covered_edges": 2
+    },
+    "encoded_frames": 3600,
+    "capture_covers_trial": true,
+    "repair_observations": [
+      {
+        "hold": 4,
+        "revision": 8,
+        "first_snapshot_host_ns": 71546768089903,
+        "blender_release_ns": 71546786021912,
+        "host_ms": 17.932009
+      },
+      {
+        "hold": 8,
+        "revision": 16,
+        "first_snapshot_host_ns": 71554768675745,
+        "blender_release_ns": 71554771152598,
+        "host_ms": 2.476853
+      },
+      {
+        "hold": 12,
+        "revision": 24,
+        "first_snapshot_host_ns": 71562768225443,
+        "blender_release_ns": 71562772064863,
+        "host_ms": 3.83942
+      },
+      {
+        "hold": 16,
+        "revision": 32,
+        "first_snapshot_host_ns": 71570852646470,
+        "blender_release_ns": 71570868824155,
+        "host_ms": 16.177685
+      },
+      {
+        "hold": 20,
+        "revision": 40,
+        "first_snapshot_host_ns": 71578768968186,
+        "blender_release_ns": 71578785525892,
+        "host_ms": 16.557706
+      },
+      {
+        "hold": 24,
+        "revision": 48,
+        "first_snapshot_host_ns": 71586768620598,
+        "blender_release_ns": 71586786677089,
+        "host_ms": 18.056491
+      },
+      {
+        "hold": 28,
+        "revision": 56,
+        "first_snapshot_host_ns": 71594768782037,
+        "blender_release_ns": 71594771077995,
+        "host_ms": 2.295958
+      }
+    ]
+  }
+]
