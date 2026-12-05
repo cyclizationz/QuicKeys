@@ -1,0 +1,22 @@
+{
+  "sent": 180,
+  "unique_received": 180,
+  "unobserved": 0,
+  "duplicates": 0,
+  "stale_arrivals": 0,
+  "first_fresh_seq": 0,
+  "last_fresh_seq": 179,
+  "trailing_sent_unobserved": 0,
+  "completed_gaps": 179,
+  "p95_excess_ms": 0.028579333333333953,
+  "largest_completed_gap": {
+    "start_seq": 12,
+    "end_seq": 13,
+    "skipped_at_recovery": 0,
+    "fresh_gap_ms": 18.192247,
+    "excess_ms": 1.525580333333334,
+    "sender_error_ms": 1.534898333333334,
+    "delay_change_ms": -0.009318,
+    "adjusted_excess_ms": 0.0
+  }
+}

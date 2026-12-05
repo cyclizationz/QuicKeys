@@ -1,0 +1,24 @@
+{
+  "source": "one repeated offscreen Sponza draw",
+  "frames": 600,
+  "cpu_affinity": [
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ],
+  "stream": {
+    "width": 1920,
+    "height": 1080,
+    "avg_frame_rate": "60/1",
+    "nb_read_frames": "600"
+  },
+  "ffmpeg": "ffmpeg version 8.0.1-3ubuntu2 Copyright (c) 2000-2025 the FFmpeg developers",
+  "encode_mux_wall_s": 1.532828588,
+  "encode_mux_fps": 391.4332004877769,
+  "demux_decode_wall_s": 0.286692266,
+  "demux_decode_fps": 2092.836365526512,
+  "mpegts_bytes": 13758404
+}

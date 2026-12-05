@@ -1,0 +1,21 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "blender": "5.0.1",
+  "engine": "BLENDER_EEVEE",
+  "target_hz": 60,
+  "cpu_affinity": [
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "software_requested": "1",
+  "render_samples": 64,
+  "scene": "Khronos Crytek Sponza",
+  "jobs": 3
+}

@@ -10,9 +10,18 @@ case "$encoder" in
     libx264) options=(-preset ultrafast -tune zerolatency) ;;
     *) echo "Choose h264_nvenc or libx264" >&2; exit 2 ;;
 esac
-exec ffmpeg -hide_banner -f x11grab -draw_mouse 0 -framerate 60 \
+progress=()
+limit=()
+if [[ -n "${QK_PROGRESS:-}" ]]; then
+    progress=(-stats_period 1 -progress "$QK_PROGRESS")
+fi
+if [[ -n "${QK_FRAMES:-}" ]]; then
+    [[ "$QK_FRAMES" =~ ^[1-9][0-9]*$ ]] || { echo "QK_FRAMES must be positive" >&2; exit 2; }
+    limit=(-frames:v "$QK_FRAMES")
+fi
+exec ffmpeg "${progress[@]}" -hide_banner -f x11grab -draw_mouse 0 -framerate 60 \
   -video_size "${CAPTURE_SIZE:-1920x1080}" -i "${DISPLAY:?Set the guest X11 display}+0,0" \
-  -an -pix_fmt yuv420p -c:v "$encoder" "${options[@]}" -bf 0 -g 60 \
+  "${limit[@]}" -an -pix_fmt yuv420p -c:v "$encoder" "${options[@]}" -bf 0 -g 60 \
   -b:v "${rate}k" -maxrate "${rate}k" -bufsize "$((rate / 4))k" \
   -muxdelay 0 -muxpreload 0 -mpegts_flags +resend_headers -f mpegts \
   "udp://${peer}:${port}?pkt_size=1316"

@@ -160,6 +160,41 @@ The CSV's `ack_ns - send_ns` uses only A's monotonic clock and includes the SSH 
 
 In `--peer` mode plain UDP edges intentionally omit A's timestamp, so the daemon's age filter cannot reject edges based on unrelated clock epochs. Its legacy receive-delay field becomes zero for these packets and cannot measure network latency. To test a cross-host age filter or report **one-way** delay, instrument synchronized send and receive clocks, document the clock correction sign and error, and timestamp guest delivery independently. For example, if B's clock leads A's by an estimated offset θ, the corrected A-to-B delay is B_receive − A_send − θ. With a 3 ms uncertainty, an estimate of 49 ms against a 50 ms deadline is indeterminate. Keep the single-clock ACK result when synchronization is poor. Do not halve the SSH-assisted application round trip.
 
+## Measure 1080p60 and distinguish a path interruption from a late sender
+
+The archived [1080p local controls and probe logs](../results_rtos/sponza-1080-control/) include draw timestamps, the software encoder/decoder control, and both ends of the loopback probe. To reproduce the loopback summary from the published data:
+
+```bash
+python3 scripts/wan_gaps.py analyze --hz 60 \
+  --sender results_rtos/sponza-1080-control/probe-send.csv.gz \
+  --receiver results_rtos/sponza-1080-control/probe-recv.csv.gz --out /tmp/qk-loopback-gaps.csv
+```
+
+Use the existing US-East G5 as the **render server** for the graphics trial and the laptop as the receiver. Record this direction separately from earlier plans that kept the render server on the LAN. Use a private route between the endpoints. Keep the regional hardware workload and profile fixed for a location comparison.
+
+1. Start a dedicated 1920×1080 accelerated X11 session on the G5. Verify the display dimensions with `xdpyinfo`, GPU renderer with `glxinfo -B`, and encoder activity with `nvidia-smi dmon -s umt`. Start the pinned Sponza scene using the Blender command in this runbook. Warm up until the textured viewport and moving light are visible. Record the driver, Blender version, route, resolution, and warmup time. A virtual screen using software GL is a separate cohort.
+2. Start the decoder on the laptop before starting the stream. For the diagnostic block, FFmpeg can decode to a null sink and write progress with `-stats_period 1 -progress laptop.progress`. Record local monotonic start/end times, decoded picture count and gaps between receiver observations. An idle live UDP input can keep a decoder waiting after the sender stops; end the receiver after the scheduled block plus a declared drain interval. Use a separate matched block for FFplay viewing.
+3. On the G5 run `CAPTURE_SIZE=1920x1080 VIDEO_KBPS=12000 QK_FRAMES=3600 QK_PROGRESS=g5.progress bash renderer/stream_x11.sh LAPTOP_PRIVATE_IP` with the guest display selected. Record monotonic elapsed time and the final sender count. Count divided by elapsed time gives achieved output pictures/s; 3,600 slots is a nominal 60 s block. Compare with receiver count and elapsed time, encoder utilization, route probes, and whether the fixed camera replay completes. FFmpeg output can repeat a captured picture. A 60 Hz stream does not certify 60 distinct 3D updates.
+4. For an independent offscreen draw control, run the same Blender scripts using `QK_DRAW_OUT=/tmp/qk-draw QK_DRAWS=3 blender -b --factory-startup --python-exit-code 1 --python renderer/sponza_view.py --python renderer/measure_sponza.py -- /path/to/Sponza.gltf`. The output directory must be new. First and subsequent jobs are retained separately. `QK_SAVE_FIRST=/tmp/qk-first.png` optionally saves one picture outside its measured interval. To reproduce the static software media control run `python3 renderer/measure_static_media.py /tmp/qk-first.png --out /tmp/qk-static`. These controls do not need game instrumentation.
+
+**One-way freshness probe.** Use a new UUID per direction per block, shared between the two commands. Start the receiver first. For laptop-to-G5 traffic:
+
+```bash
+# G5, on its private interface
+python3 scripts/wan_gaps.py receive --bind G5_PRIVATE_IP --peer LAPTOP_PRIVATE_IP \
+    --session BLOCK_UUID --duration 75 --out east-up-recv.csv
+# Laptop, after the receiver is ready
+python3 scripts/wan_gaps.py send --peer G5_PRIVATE_IP --session BLOCK_UUID \
+    --hz 60 --count 3600 --out east-up-send.csv
+# After bringing the small receiver log next to the sender log
+python3 scripts/wan_gaps.py analyze --sender east-up-send.csv --receiver east-up-recv.csv \
+    --hz 60 --out east-up-gaps.csv
+```
+
+On the G5 alone, omit `--sender` to estimate completed uplink gaps from the sender timestamps carried in the probes. Total attempts and trailing losses then remain unknown. For G5-to-laptop, exchange the sender and receiver roles and use a new UUID, filenames and port (e.g. `--port 5451` on both endpoints). The receiver only accepts the configured source IP and session. For longer or delayed starts extend the receiver duration so it covers startup, all sends and the drain interval. Run unloaded and streaming blocks across multiple time windows. Collect both endpoint logs. Sequence gaps count as missing **at recovery**; packets arriving later are separately counted. A trailing gap is right-censored. An empty receiver log has no completed gap and must remain in the results. See the report for the sender-corrected interruption formula.
+
+**Region changes.** Keep the first G5 and persistent EBS data in us-east-1. To test another region sequentially, re-fetch branch code and the pinned public scene there, or copy an EBS-backed AMI if reproducing the installed environment matters. Save private assets and irreplaceable traces to persistent storage before stopping. The small endpoint logs are enough for the interruption analysis. Moving a stopped instance between regions is a separate launch and data-placement operation. [EC2 stop/start](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/Stop_Start.html) · [Cross-region AMI copying and charges](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/CopyingAMIs.html)
+
 ## Reproduce the published local table
 
 The compressed CSV contains 6,400 acknowledged transitions from eight completed TCG runs. The original pre-fix trial timed out on its first press and has no latency sample. Group the rows by configuration (drop the trailing `-a` or `-b` from `run`) and `mode`. Compute milliseconds as `(ack_ns - send_ns) / 1e6`, sort, and select nearest rank `ceil(p*n)` using 1-based indices. The separate `daemon_receive_elapsed_ms` column came from the same-host daemon logs and is available for attributing outliers.
