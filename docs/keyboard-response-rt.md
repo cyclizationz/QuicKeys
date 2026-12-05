@@ -2,7 +2,21 @@
 
 [Read the English report and architecture diagram](keyboard-response-rt.pdf) · [LaTeX source](keyboard-response-rt.tex) · [Per-edge measurements](../results_rtos/guest-auxtimes.csv.gz)
 
-The measured loopback burst p95 was 13.427 ms with an 8 ms endpoint and 1.624 ms with a 1 ms endpoint. Both tests required a Linux guest to confirm each press and release. The procedure below measures the same boundary across two laptops. These local TCG numbers precede the render workload. WAN and GPU-load comparisons are pending.
+The measured loopback burst p95 was 13.427 ms with an 8 ms endpoint and 1.624 ms with a 1 ms endpoint. Both tests required a Linux guest to confirm each press and release. The procedure below preserves this boundary across a LAN and one regional WAN route. These local TCG numbers precede the render workload. WAN and GPU-load comparisons are pending.
+
+## Stage 2 — audit the task model before using the WAN
+
+From the repository root run:
+
+```bash
+python3 scripts/check_input_model.py
+```
+
+The first two count columns give peak sends and daemon parses in any sliding half-open 5 ms window within that boot. The span gives one witness for the parse peak. The bucket column gives the smallest whole-token burst capacity that fits that boot at 400 edges/s. All eight boots exceed the initial two-edge assumption. Five tokens cover the archived traces at that rate. Treat larger future bursts as test outcomes and record admission delay, overflow and key state.
+
+The report works through two fixed-priority models. One polls at 5/10/10 ms. The second allows immediate edges within a token bucket and gates repair at 10 ms. The script uses integer microseconds and a 30 µs aggregate blocking allowance for both. A job's thread CPU time, per-core competing execution and time blocked on HID I/O require fresh instrumentation. Elapsed packet or ACK times cannot establish those bounds.
+
+Before restarting the G5, reproduce the ordinary-Linux 1 ms baseline on the LAN. Add sequence IDs, a bounded HID handoff, per-thread CPU time and monotonic enqueue/start/finish timestamps. Implement and verify the release gates, admission and per-thread dispatch policy. Run matched ordinary, FIFO/RM and EDF/CBS trials with identical periodic gates, CPU placement, background load and inputs. Run the immediate-edge policy as a separate comparison. For each policy include open-loop bursts at and above the admitted envelope, deliberate release suppression with authoritative snapshots, and a deliberate CPU budget overrun. Record late, deferred and dropped work, snapshot backlog, and whether a held key repeats or stops. Keep failed runs. Observing a larger CPU time falsifies its assumed execution bound.
 
 ## Laptop B — run the guest and daemon
 
@@ -73,11 +87,13 @@ For a hybrid camera run, install the project's client dependencies and use `--sn
 
 ## WAN placement and block protocol
 
-1. Keep the GPU server fixed. Start with one wired LAN, follow with independent ISPs in the Raleigh metro, then a regional client about 300–800 km away, and an optional continental client about 3,000–4,000 km away. A hotspot at the same desk changes the access path. A distant VPN relay changes routing. Record each as its own condition. Use measured unloaded/loaded path RTT as the analysis variable; distance is a site label.
+1. Keep the patched render host B fixed for LAN and WAN. First use the laptop as A on the LAN. For the WAN arm use only the existing Linux `g5.xlarge` in `us-east-1` as the scripted client A. Verify private connectivity to B, use the SSH ACK tunnel and timing command below on the G5, and send B's video stream to the G5's private address. A headless diagnostic receiver can use `ffmpeg -nostdin -i 'udp://0.0.0.0:5004?fifo_size=4096&overrun_nonfatal=1' -an -f null -`. Record host roles, endpoint region and input direction. For the complementary cloud-renderer use case, the same G5 can run the native Sponza workload and stream video back to the laptop in a separate block. A native-renderer workload needs its own input observation point if the patched guest path is unavailable.
 2. Before each route block record access type, link speed, endpoint region, VPN direct/relay status, power state, GPU/encoder, display mode and UTC time. Run 60 seconds of baseline RTT probes, then short directional throughput probes. End the throughput probes before timed input. Collect low-rate RTT during streaming. Record loss bursts, reordering, and receive-buffer overflows when observable; ICMP loss is a probe-specific result.
 3. Run the fixed camera replay and verify visible motion in the decoded stream. Then stop the camera producer. Keep Blender and the video sender active, run the existing A-key timing client below, and let the guest evdev probe observe the same A-key the viewport receives. The moving light maintains a repeatable render load between taps. Never run the independent snapshot generator during an A-key timing block.
 4. On each route use at least five paired 8/1 ms blocks, balancing AB/BA order over two time windows with matched seeds and 500 taps per workload per arm. Include an input-only vs renderer-plus-stream pair at fixed 1 ms. Retain aborted blocks, count unconfirmed events and summarize paired block-level changes. Report receiver-side stalls and decoded throughput separately. To profile delivery without guessing from sender FPS, substitute an FFmpeg decoder for FFplay in a matched diagnostic run and timestamp decoded output on A; keep the live-view arm for visual task completion. Avoid running two receivers against the same UDP port.
 5. Primary latency is **A UDP send to A guest-confirmation receipt**. To isolate host scheduling, run a matched B-local keyboard probe with the renderer and stream active. Its B-local send-to-ACK measures the host chain plus local UDP/return overhead. Actual one-way measurements require synchronized clocks with quantified uncertainty. Do not use half of application RTT as one-way latency.
+
+Repeat the same regional route in quiet and busy time windows. Report per-block maxima and censored timeouts alongside p95/p99, loaded RTT and burst loss. Keep a contemporaneous trace of low-rate path probes. Replay measured delay and outage durations on the LAN for repeatable stress, labeling those runs as emulation. A longer observed delay can falsify a claimed hard bound at the matching endpoint. The largest finite observation is a lower bound on the unknown worst case. Close the measurement window and stop the existing instance after exporting the logs.
 
 ## Laptop A — time guest-confirmed keyboard delivery
 
