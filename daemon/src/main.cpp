@@ -42,6 +42,7 @@ struct Args {
     int deadline_ms = 100;
     int stuck_ms = 300;
     std::string edge_trace;
+    std::string writer_trace;
     size_t hid_queue = 0;
     bool verbose = false;
 };
@@ -61,6 +62,8 @@ static void parse_args(int argc, char** argv, Args& a) {
             const int capacity = std::stoi(next());
             if (capacity < 1 || capacity > 65536) throw std::invalid_argument("--hid-queue requires 1..65536 slots");
             a.hid_queue = static_cast<size_t>(capacity);
+        } else if (s == "--writer-trace") {
+            a.writer_trace = next();
         } else if (s == "--edge-trace") {
             a.edge_trace = next();
         } else if (s == "--hid-socket") {
@@ -187,7 +190,23 @@ int main(int argc, char** argv) {
     }
     HidSocket hid(args.hid_socket, args.hid_fd, args.verbose, args.hid_queue != 0);
     if (!hid.set_write_timeout()) { std::cerr << "cannot configure HID write timeout\n"; return 2; }
-    HidQueue reports(args.hid_queue, [&](const HidReport8& report){ return hid.send_report(report); });
+    std::ofstream writer_trace;
+    HidQueue::Writer output = [&](const HidReport8& report) { return hid.send_report(report); };
+    if (!args.writer_trace.empty()) {
+        if (!args.hid_queue) throw std::invalid_argument("--writer-trace requires a queued writer");
+        writer_trace.exceptions(std::ios::failbit | std::ios::badbit);
+        writer_trace.open(args.writer_trace);
+        writer_trace << "start_ns,end_ns,cpu_ns,ok\n";
+        output = [&](const HidReport8& report) {
+            const auto start = now_mono_ns();
+            const auto cpu = thread_cpu_ns();
+            const bool ok = hid.send_report(report);
+            const auto elapsed_cpu = thread_cpu_ns() - cpu;
+            writer_trace << start << ',' << now_mono_ns() << ',' << elapsed_cpu << ',' << ok << '\n';
+            return ok;
+        };
+    }
+    HidQueue reports(args.hid_queue, std::move(output));
 
     std::mutex state_mu;
     std::unordered_set<uint8_t> pressed;

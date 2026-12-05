@@ -58,8 +58,9 @@ class FlyCamera(bpy.types.Operator):
         self.observer = None
         if directory := os.environ.get("QK_CAMERA_TRIAL_DIR"):
             sys.path.insert(0, str(Path(__file__).resolve().parent))
-            from camera_observer import CameraObserver
-            self.observer = CameraObserver(directory)
+            from camera_observer import CameraObserver, MotionObserver
+            self.observer = (MotionObserver(directory) if os.environ.get("QK_MOTION") == "1"
+                             else CameraObserver(directory))
         self.start = self.last = time.monotonic()
         self.lamp_x = LAMP.location.x
         self.timer = context.window_manager.event_timer_add(1 / 60, window=context.window)
@@ -85,6 +86,9 @@ class FlyCamera(bpy.types.Operator):
                 self.keys.discard(event.type)
             return {"RUNNING_MODAL"}
         if event.type == "TIMER":
+            timing = getattr(self.observer, "finish_tick", None)
+            if timing:
+                tick_start, cpu_start = time.monotonic_ns(), time.thread_time_ns()
             if self.observer:
                 self.observer.poll(context.window)
                 before = CAMERA.location.copy()
@@ -102,6 +106,8 @@ class FlyCamera(bpy.types.Operator):
             # Keep lighting and shadow work active even between input trials.
             LAMP.location.x = self.lamp_x + LENGTH * 0.06 * math.sin((now - self.start) * 0.7)
             context.area.tag_redraw()
+            if timing:
+                timing(tick_start, cpu_start, self.keys)
         return {"PASS_THROUGH"}
 
 

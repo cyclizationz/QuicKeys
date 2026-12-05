@@ -3,6 +3,7 @@
 #include <condition_variable>
 #include <functional>
 #include <mutex>
+#include <pthread.h>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -45,6 +46,7 @@ public:
     size_t failures() const { return failures_; }
 private:
     void consume() {
+        pthread_setname_np(pthread_self(), "qk-hid-writer");
         for (;;) {
             HidReport8 next;
             {

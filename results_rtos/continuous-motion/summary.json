@@ -1,0 +1,426 @@
+{
+  "arm-0": {
+    "passed": true,
+    "path": "direct UDP",
+    "remote": false,
+    "holds": 28,
+    "intended_edges": 56,
+    "injected_omissions": 0,
+    "attempted_datagrams": 84,
+    "missing_receipts": [],
+    "duplicate_receipts": 0,
+    "moving_ticks": 3002,
+    "total_ticks": 3337,
+    "motion_tick_fraction": 0.8996104285286185,
+    "tasks": {
+      "source": {
+        "jobs": 84,
+        "gap_ms": {
+          "min": 79.986359,
+          "median": 119.997129,
+          "max": 1800.024878
+        },
+        "cpu_us": {
+          "min": 29.907,
+          "median": 58.263999999999996,
+          "max": 109.306
+        },
+        "deadline_ms": 2,
+        "observed_response_max_ms": 0.194756,
+        "misses": 0
+      },
+      "edge_worker": {
+        "jobs": 84,
+        "gap_ms": {
+          "min": 79.970576,
+          "median": 119.990914,
+          "max": 1800.041461
+        },
+        "cpu_us": {
+          "min": 12.594,
+          "median": 20.208,
+          "max": 36.549
+        },
+        "deadline_ms": 2,
+        "observed_response_max_ms": 0.036048,
+        "misses": 0
+      },
+      "camera_tick": {
+        "jobs": 3337,
+        "gap_ms": {
+          "min": 16.706849,
+          "median": 16.7712975,
+          "max": 17.83089
+        },
+        "cpu_us": {
+          "min": 6.462,
+          "median": 28.213,
+          "max": 166.322
+        },
+        "deadline_ms": 16.666666666666668,
+        "observed_response_max_ms": 0.174238,
+        "misses": 0
+      }
+    },
+    "source_policy": 0,
+    "source_priority": 0,
+    "scheduler": {
+      "daemon": [
+        [
+          0,
+          0
+        ]
+      ],
+      "blender": [
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    "primary_stop": {
+      "deadline_ms": 50,
+      "measured": 28,
+      "response_ms": {
+        "min": 34.351287,
+        "median": 42.555623,
+        "max": 49.111202
+      },
+      "misses": 0
+    }
+  },
+  "arm-4": {
+    "passed": true,
+    "path": "direct UDP",
+    "remote": false,
+    "holds": 28,
+    "intended_edges": 56,
+    "injected_omissions": 7,
+    "attempted_datagrams": 77,
+    "missing_receipts": [],
+    "duplicate_receipts": 0,
+    "moving_ticks": 3051,
+    "total_ticks": 3337,
+    "motion_tick_fraction": 0.9142942762960743,
+    "tasks": {
+      "source": {
+        "jobs": 84,
+        "gap_ms": {
+          "min": 79.995072,
+          "median": 119.997806,
+          "max": 1800.011565
+        },
+        "cpu_us": {
+          "min": 30.347,
+          "median": 50.7055,
+          "max": 80.531
+        },
+        "deadline_ms": 2,
+        "observed_response_max_ms": 0.152867,
+        "misses": 0
+      },
+      "edge_worker": {
+        "jobs": 77,
+        "gap_ms": {
+          "min": 79.971216,
+          "median": 119.99070449999999,
+          "max": 1920.03144
+        },
+        "cpu_us": {
+          "min": 13.034,
+          "median": 23.614,
+          "max": 51.567
+        },
+        "deadline_ms": 2,
+        "observed_response_max_ms": 0.050134,
+        "misses": 0
+      },
+      "camera_tick": {
+        "jobs": 3337,
+        "gap_ms": {
+          "min": 16.696755,
+          "median": 16.772215000000003,
+          "max": 17.023784
+        },
+        "cpu_us": {
+          "min": 6.282,
+          "median": 28.974,
+          "max": 125.806
+        },
+        "deadline_ms": 16.666666666666668,
+        "observed_response_max_ms": 0.287833,
+        "misses": 0
+      }
+    },
+    "source_policy": 0,
+    "source_priority": 0,
+    "scheduler": {
+      "daemon": [
+        [
+          0,
+          0
+        ]
+      ],
+      "blender": [
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    "primary_stop": {
+      "deadline_ms": 50,
+      "measured": 21,
+      "response_ms": {
+        "min": 33.962631,
+        "median": 40.875523,
+        "max": 48.221852
+      },
+      "misses": 0
+    },
+    "repaired_stop": {
+      "deadline_ms": 170,
+      "measured": 7,
+      "response_ms": {
+        "min": 155.463061,
+        "median": 162.333761,
+        "max": 167.85013
+      },
+      "misses": 0
+    }
+  },
+  "queued": {
+    "passed": true,
+    "path": "direct UDP",
+    "remote": false,
+    "holds": 28,
+    "intended_edges": 56,
+    "injected_omissions": 7,
+    "attempted_datagrams": 77,
+    "missing_receipts": [],
+    "duplicate_receipts": 0,
+    "moving_ticks": 3053,
+    "total_ticks": 3337,
+    "motion_tick_fraction": 0.9148936170212766,
+    "tasks": {
+      "source": {
+        "jobs": 84,
+        "gap_ms": {
+          "min": 79.961307,
+          "median": 119.998344,
+          "max": 1800.039246
+        },
+        "cpu_us": {
+          "min": 32.752,
+          "median": 57.147,
+          "max": 85.04
+        },
+        "deadline_ms": 2,
+        "observed_response_max_ms": 0.167612,
+        "misses": 0
+      },
+      "edge_worker": {
+        "jobs": 77,
+        "gap_ms": {
+          "min": 79.940768,
+          "median": 119.994671,
+          "max": 1920.02875
+        },
+        "cpu_us": {
+          "min": 12.764,
+          "median": 24.195,
+          "max": 32.651
+        },
+        "deadline_ms": 2,
+        "observed_response_max_ms": 0.0317,
+        "misses": 0
+      },
+      "camera_tick": {
+        "jobs": 3337,
+        "gap_ms": {
+          "min": 16.716594,
+          "median": 16.7698885,
+          "max": 17.169475
+        },
+        "cpu_us": {
+          "min": 7.253,
+          "median": 28.293,
+          "max": 147.397
+        },
+        "deadline_ms": 16.666666666666668,
+        "observed_response_max_ms": 0.351563,
+        "misses": 0
+      },
+      "hid_writer": {
+        "jobs": 77,
+        "gap_ms": {
+          "min": 79.937923,
+          "median": 119.994362,
+          "max": 1920.042787
+        },
+        "cpu_us": {
+          "min": 1.283,
+          "median": 3.567,
+          "max": 8.305
+        },
+        "deadline_ms": 2,
+        "observed_response_max_ms": 0.032912,
+        "misses": 0
+      }
+    },
+    "source_policy": 0,
+    "source_priority": 0,
+    "scheduler": {
+      "daemon": [
+        [
+          0,
+          0
+        ]
+      ],
+      "blender": [
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    "daemon_threads": [
+      {
+        "tid": 58,
+        "main": true,
+        "policy": 0,
+        "name": "daemon",
+        "nice": 0,
+        "priority": 0
+      },
+      {
+        "tid": 59,
+        "main": false,
+        "policy": 0,
+        "name": "qk-hid-writer",
+        "nice": 5,
+        "priority": 0
+      },
+      {
+        "tid": 60,
+        "main": false,
+        "policy": 0,
+        "name": "daemon",
+        "nice": 0,
+        "priority": 0
+      }
+    ],
+    "primary_stop": {
+      "deadline_ms": 50,
+      "measured": 21,
+      "response_ms": {
+        "min": 34.251458,
+        "median": 42.295682,
+        "max": 49.79713
+      },
+      "misses": 0
+    },
+    "repaired_stop": {
+      "deadline_ms": 170,
+      "measured": 7,
+      "response_ms": {
+        "min": 156.003993,
+        "median": 164.456524,
+        "max": 168.396633
+      },
+      "misses": 0
+    }
+  },
+  "negative": {
+    "passed": false,
+    "path": "forwarded UDP",
+    "remote": false,
+    "holds": 2,
+    "intended_edges": 4,
+    "injected_omissions": 1,
+    "attempted_datagrams": 5,
+    "missing_receipts": [],
+    "duplicate_receipts": 0,
+    "moving_ticks": 119,
+    "total_ticks": 238,
+    "motion_tick_fraction": 0.5,
+    "tasks": {
+      "source": {
+        "jobs": 6,
+        "gap_ms": {
+          "min": 79.995788,
+          "median": 119.997918,
+          "max": 1800.011501
+        },
+        "cpu_us": {
+          "min": 25.167,
+          "median": 39.304500000000004,
+          "max": 60.013
+        },
+        "deadline_ms": 2,
+        "observed_response_max_ms": 0.138896,
+        "misses": 0
+      },
+      "edge_worker": {
+        "jobs": 5,
+        "gap_ms": {
+          "min": 79.986389,
+          "median": 959.975475,
+          "max": 1920.044671
+        },
+        "cpu_us": {
+          "min": 15.719,
+          "median": 30.929,
+          "max": 36.98
+        },
+        "deadline_ms": 2,
+        "observed_response_max_ms": 0.036438,
+        "misses": 0
+      },
+      "camera_tick": {
+        "jobs": 238,
+        "gap_ms": {
+          "min": 16.734543,
+          "median": 16.768457,
+          "max": 16.847437
+        },
+        "cpu_us": {
+          "min": 21.109,
+          "median": 27.787,
+          "max": 73.438
+        },
+        "deadline_ms": 16.666666666666668,
+        "observed_response_max_ms": 0.099328,
+        "misses": 0
+      }
+    },
+    "source_policy": 0,
+    "source_priority": 0,
+    "scheduler": {
+      "daemon": [
+        [
+          0,
+          0
+        ]
+      ],
+      "blender": [
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    "primary_stop": {
+      "deadline_ms": 50,
+      "measured": 0,
+      "response_ms": null,
+      "misses": 0
+    },
+    "repaired_stop": {
+      "deadline_ms": 170,
+      "measured": 0,
+      "response_ms": null,
+      "misses": 0
+    }
+  }
+}

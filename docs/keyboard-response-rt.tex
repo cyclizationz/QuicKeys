@@ -69,6 +69,8 @@ A \emph{task} $\tau_i$ is a recurring type of work on a specified resource, such
 
 A relative deadline $D_i$ gives the absolute deadline $d_{i,j}=r_{i,j}+D_i$. A miss occurs if $f_{i,j}>d_{i,j}$; a soft deadline permits late completion with a recorded miss. For a periodic source, $T_i$ is its nominal release interval. For a sporadic source, $T_i$ is the minimum separation between consecutive releases. User input is aperiodic. The initial design allowed two edges in each sliding 5 ms window. Section 4 tests this envelope and specifies a replacement. $B_i$ bounds delay from lower-priority work holding a resource the job requires. For the repair server, $Q_s$ is CPU execution capacity and $P_s$ is the replenishment period; $Q_s/P_s$ is the nominal share of one core.
 
+The measured continuous-control task set appears in Section 6.5. The following table describes the wider deployment, including tasks absent from the local experiment.
+
 \begingroup
 \captionof{table}{Task set and resource-specific service objectives. A is the client and B hosts the guest. CPU allocations are proposed budgets; snapshot and USB intervals specify service opportunities.}\label{tab:tasks}
 
@@ -330,6 +332,44 @@ Second release & 25.1 & 75.7\\
 \end{center}
 
 \textbf{Visual qualification failed.} The local H.264 file contained 3,600 decodable 1920 by 1080 pictures in 60.25 s of capture and encoding (59.75 pictures/s). At 0, 4, 30 and 59 s the encoded image showed Sponza and part of Blender's startup splash. The source window measured 3840 by 2160; X11 captured its upper-left quarter. This run establishes camera motion and stop under the observed load. Clean full-window throughput, first visible response and the effect of the overlay on timing remain unmeasured. The revised launcher seeds a private profile with the splash disabled, requires exact local window dimensions, and saves a viewport preview after warmup.
+
+\newpage
+\subh{6.4 Continuous motion and a missing release}
+The short WAN diagnostic exercised two holds during a minute of video. To expose a stuck release during sustained motion, the new source alternates W (forward) and S (backward) for 28 two-second cycles. Every cycle schedules a press at 0 ms, release at 1,800 ms, and duplicate release at 1,920 ms. The 200 ms reversal interval makes an unintended continuation observable and keeps the route inside the atrium. Absolute source deadlines allow movement to continue independently of acknowledgments. This gives 50.4 s of intended movement per 56 s route (84\% of the nominal 60 s recording).
+
+In the loss condition the source withholds every fourth primary release. Both conditions send the same scheduled duplicate releases. The duplicate provides a known recovery instant. QuicKeys snapshot repair and the watchdog are disabled in these trials. A unique source timestamp tags each attempted UDP datagram. Joining these tags to the daemon trace distinguishes a deliberate omission from an attempted packet with no receipt. The observer separately checks Blender's keyboard events, signed camera translation, and two consecutive stationary ticks after release. A negative control suppressed Blender release events downstream of successful UDP delivery; the trial correctly failed.
+
+\captionof{table}{Continuous Sponza camera control on workstation loopback. All three 56 s runs used actual camera transforms in background Blender, manually dispatched timer and keyboard events, and a native UDP daemon. The timer requested a 16.67 ms sleep after each iteration. These runs used no live draw, encoder or WAN.}\label{tab:continuous}
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}\toprule
+Condition & Sent / received & Releases withheld & Moving / sampled ticks & Latest verified stop$^*$\\\midrule
+Direct write, baseline & 84 / 84 & 0 & 3,002 / 3,337 (90.0\%) & 49.11 ms\\
+Direct write, loss & 77 / 77 & 7 & 3,051 / 3,337 (91.4\%) & 167.85 ms\\
+Queued writer, loss & 77 / 77 & 7 & 3,053 / 3,337 (91.5\%) & 168.40 ms\\\bottomrule
+\end{tabular}\end{center}
+$^*$From source execution of the primary release instruction (including an omission) to the second stationary tick, on a shared workstation clock. All 28 holds moved in the intended direction and stopped in each run. In the direct loss run the seven omitted releases added 0.291--0.333 scene units before the retry reached the daemon. No other transmitted edge was missing. The extra moving ticks represent unintended motion. On direct WAN the receiver has no arrival timestamp for a withheld packet; the analyzer leaves intention-to-stop latency unreported there.
+
+The proposed local soft stop objectives are 50 ms with a delivered primary release (three nominal ticks to read, dispatch and confirm), and 170 ms after an injected omission (120 ms to the retry plus the same local allowance). The direct baseline met 50 ms on 28/28 stops. The direct loss run met 50 ms on 21/21 primary stops and 170 ms on 7/7 repaired stops. The injected-release median was 162.33 ms. These deadlines express what the application asks of the system. Observations can falsify them on a run; an observed maximum cannot define a hard bound.
+
+\newpage
+\subh{6.5 Measured task set and feasible priority assignments}
+For this experiment $\widehat T$ denotes observed separation of successive job starts at the specified boundary. $\widehat C_{\max}$ is the largest thread-CPU sample inside the instrumented job. $D$ is an assigned relative deadline. A timer's nominal period is a demand on the scheduler; a delayed callback start measures a different quantity. Table~\ref{tab:actualtasks} reports both for the camera.
+
+\captionof{table}{Workstation control tasks under continuous motion. Source, direct worker and camera ranges cover the two direct runs. The last two rows describe the optional queued implementation in its separate loss run. Gaps are minimum/median/maximum in milliseconds (medians rounded). CPU maxima are in microseconds. All deadlines are soft.}\label{tab:actualtasks}
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}\toprule
+CPU job & Jobs & $\widehat T$ gap (ms) & $\widehat C_{\max}$ ($\mu$s) & $D$ (ms)\\\midrule
+Source action & 168 & 79.99 / 120.00 / 1,800.02 & 109.31 & 2\\
+UDP receive return to direct HID submit return & 161 & 79.97 / 119.99 / 1,920.03 & 51.57 & 2\\
+Camera timer handler through redraw request & 6,674 & 16.70 / 16.77 / 17.83 & 166.32 & 16.67\\
+UDP receive return to enqueue return & 77 & 79.94 / 119.99 / 1,920.03 & 32.65 & 2\\
+Queued HID write & 77 & 79.94 / 119.99 / 1,920.04 & 8.31 & 2\\\bottomrule
+\end{tabular}\end{center}
+The source repeats a 2,000 ms cycle with nominal action gaps of 1,800, 120 and 80 ms. A withheld release still has a source job but creates no daemon job. At the daemon, arrivals are sporadic and the minimum sample is descriptive; WAN bursts can be closer. Source response starts at scheduled release. Worker response starts after socket receive returns and excludes kernel queueing. The writer's spacing and response start at the producer's request to enqueue, through write completion; its CPU column covers the write callback. Camera CPU covers HID polling, pose and light update, and redraw request, excluding subsequent rasterization and trace serialization. Its measured service interval starts at callback entry; all 6,674 direct service intervals fit 16.67 ms, although the median callback spacing was 16.77 ms. Each local service objective held on the recorded jobs. No dispatch-to-entry or graphics-completion deadline follows from that result. The 51.57 $\mu$s direct sample also exceeds the earlier 40 $\mu$s candidate budget.
+
+\textbf{Which jobs can receive a priority?} The source, UDP worker and Blender event loop are distinct Linux scheduling entities. In the direct path a single worker parses, updates the key set and writes HID. Changing its priority affects the entire chain. The queued configuration adds a bounded FIFO and a separately schedulable writer. In the measured run the input thread had nice 0 and the writer nice $+5$; both reported \texttt{SCHED\_OTHER} and RT priority 0. There were zero queue replacements and zero failed writes. The lower writer weight demonstrates independent control; a congested writer can still delay every release. This experiment establishes feasibility of the split and does not isolate a latency benefit from priority. The watchdog monitor woke independently; corrective action was disabled.
+
+Linux applies policies to runnable threads [10]. \texttt{SCHED\_FIFO} gives a runnable higher-priority thread precedence, without a rotating time slice among peers. RR rotates equal-priority runnable threads; EDF/CBS supplies a per-thread runtime reservation [13]. A FIFO request was denied on this workstation test environment. Keep the event handler short on Blender's main thread: HID polling, key handling and pose updates there share dispatch, and prioritizing individual statements would require an application queue or a worker plus a main-thread handoff. The GPU graphics queue and NVENC engine need device-side timing. For the live desktop run the launcher also records FFmpeg thread policies and aggregate CPU per encoded picture; per-frame GPU, capture and encoder service budgets remain proposed until measured under the continuous workload.
 
 \newpage
 \head{Sources and replication materials}

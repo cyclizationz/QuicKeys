@@ -53,7 +53,7 @@ then
 fi
 trial_args=()
 if [[ -n "${QK_CAMERA_SSH:-}" || "${QK_CAMERA_CHECK:-0}" == 1 ]]; then
-    export QK_CAMERA_TRIAL_DIR="$out"
+    export QK_MOTION=${QK_MOTION:-1} QK_CAMERA_TRIAL_DIR="$out"
     blender_cmd+=(--enable-event-simulate)
     camera_daemon=${QK_CAMERA_DAEMON:-"$out/camera-daemon"}
     if [[ -z ${QK_CAMERA_DAEMON:-} ]]; then
@@ -113,26 +113,53 @@ echo "Review viewport framing and overlays in $out/preview.jpg"
 nvidia-smi dmon -s umt -d 1 > "$out/gpu.log" 2>&1 &
 monitor_pid=$!
 if (( ${#trial_args[@]} )); then
+    if [[ ${QK_MOTION:-1} == 1 ]]; then
+        if [[ -n ${QK_WRITER_NICE:-} ]]; then trial_args+=(--writer-nice "$QK_WRITER_NICE"); fi
+        trial_args+=(--motion --blender-pid "$blender_pid" --holds 28 --drop-every "${QK_DROP_EVERY:-4}")
+    fi
     python3 scripts/run_camera_trial.py "${trial_args[@]}" &
     camera_pid=$!
 fi
 python3 - "$out" "$mode" <<'PY'
-import json, os, subprocess, sys, time
+import json, os, resource, subprocess, sys, time
 from pathlib import Path
 out = Path(sys.argv[1])
 env = dict(os.environ, CAPTURE_SIZE="1920x1080", VIDEO_KBPS="12000", ENCODER="h264_nvenc",
            QK_FRAMES="3600", QK_LOCAL_TS=str(out/"viewport.ts"), QK_PROGRESS=str(out/"ffmpeg.progress"))
 with (out/"encoder.log").open("w") as log:
-    start = time.monotonic()
-    subprocess.run(["bash", "renderer/stream_x11.sh", "127.0.0.1"], env=env,
-                   stdout=log, stderr=log, timeout=150, check=True)
-    elapsed = time.monotonic()-start
+    accounting = resource.getrusage(resource.RUSAGE_CHILDREN)
+    start_ns = time.monotonic_ns()
+    proc = subprocess.Popen(["bash", "renderer/stream_x11.sh", "127.0.0.1"], env=env,
+                            stdout=log, stderr=log)
+    policies = set()
+    try:
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            for entry in Path(f"/proc/{proc.pid}/task").iterdir():
+                try:
+                    tid = int(entry.name)
+                    policies.add((os.sched_getscheduler(tid), os.sched_getparam(tid).sched_priority,
+                                  os.getpriority(os.PRIO_PROCESS, tid)))
+                except ProcessLookupError:
+                    continue
+        if proc.wait(timeout=147):
+            raise RuntimeError("capture failed; see encoder.log")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    end_ns = time.monotonic_ns()
+    used = resource.getrusage(resource.RUSAGE_CHILDREN)
+    ffmpeg_cpu_s = (used.ru_utime-accounting.ru_utime) + (used.ru_stime-accounting.ru_stime)
+    elapsed = (end_ns-start_ns)/1e9
 info = json.loads(subprocess.check_output(["ffprobe","-v","error","-count_frames","-select_streams","v:0",
     "-show_entries","stream=width,height,codec_name,nb_read_frames","-of","json",str(out/"viewport.ts")]))["streams"][0]
 frames = int(info["nb_read_frames"])
 if (info["width"], info["height"], info["codec_name"], frames) != (1920,1080,"h264",3600):
     raise RuntimeError(f"Unexpected encoded output: {info}")
-summary = dict(stream=info, capture_encode_wall_s=elapsed, output_pictures_per_s=frames/elapsed,
+summary = dict(ffmpeg_cpu_s=ffmpeg_cpu_s, ffmpeg_amortized_cpu_ms_per_picture=1000*ffmpeg_cpu_s/frames,
+               ffmpeg_policy_rtpriority_nice=sorted(policies), capture_start_ns=start_ns, capture_end_ns=end_ns, stream=info, capture_encode_wall_s=elapsed, output_pictures_per_s=frames/elapsed,
                mpegts_bytes=(out/"viewport.ts").stat().st_size, endpoint="file on render host", capture_mode=sys.argv[2],
                gpu=(out/"device.csv").read_text().splitlines()[1:],
                viewport_gpu=next((line for line in (out/"blender.log").read_text().splitlines()
@@ -143,3 +170,18 @@ PY
 kill -0 "$blender_pid" || { echo "Renderer exited before trial verification" >&2; exit 1; }
 
 if [[ -n "$camera_pid" ]]; then wait "$camera_pid"; fi
+
+if [[ -f "$out/motion-summary.json" ]]; then
+    python3 - "$out" <<'PYTHON'
+import json, sys
+from pathlib import Path
+out = Path(sys.argv[1])
+motion = json.loads((out/"motion-summary.json").read_text())
+video = json.loads((out/"summary.json").read_text())
+covered = video["capture_start_ns"] <= motion["window_start_ns"] < motion["window_end_ns"] <= video["capture_end_ns"]
+video["motion_block_within_capture_process"] = covered
+(out/"summary.json").write_text(json.dumps(video, indent=2)+"\n")
+if not covered:
+    sys.exit("Camera block exceeded the capture interval. Keep records as a partial overlap.")
+PYTHON
+fi
