@@ -17,6 +17,8 @@
 #include <boost/asio/ip/udp.hpp>
 
 #include "hid_report.h"
+#include "edge_trace.h"
+#include "hid_queue.h"
 #ifdef HAVE_MSQUIC
 #include "msquic_server.h"
 #endif
@@ -39,6 +41,8 @@ struct Args {
     int watchdog_ms = 200;
     int deadline_ms = 100;
     int stuck_ms = 300;
+    std::string edge_trace;
+    size_t hid_queue = 0;
     bool verbose = false;
 };
 
@@ -53,6 +57,12 @@ static void parse_args(int argc, char** argv, Args& a) {
                 a.udp_bind = v.substr(0,pos);
                 a.udp_port = static_cast<uint16_t>(std::stoi(v.substr(pos+1)));
             }
+        } else if (s == "--hid-queue") {
+            const int capacity = std::stoi(next());
+            if (capacity < 1 || capacity > 65536) throw std::invalid_argument("--hid-queue requires 1..65536 slots");
+            a.hid_queue = static_cast<size_t>(capacity);
+        } else if (s == "--edge-trace") {
+            a.edge_trace = next();
         } else if (s == "--hid-socket") {
             a.hid_socket = next();
         } else if (s == "--hid-fd") {
@@ -74,10 +84,16 @@ static void parse_args(int argc, char** argv, Args& a) {
 class HidSocket
 {
 public:
-    HidSocket(const std::string& path, std::optional<int> inherited_fd, bool verbose)
+    HidSocket(const std::string& path, std::optional<int> inherited_fd, bool verbose, bool timed)
         : path_(path), fd_(inherited_fd.value_or(-1)),
-          inherited_(inherited_fd.has_value()), verbose_(verbose)
+          inherited_(inherited_fd.has_value()), verbose_(verbose), timed_(timed)
     {
+    }
+
+    bool set_write_timeout() {
+        if (!timed_ || fd_ < 0) return true;
+        const timeval timeout{0, 250000};
+        return setsockopt(fd_, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) == 0;
     }
 
     ~HidSocket() { if (fd_ >= 0) close(fd_); }
@@ -88,6 +104,7 @@ public:
         if (inherited_) return false;
         fd_ = ::socket(AF_UNIX, SOCK_STREAM, 0);
         if (fd_ < 0) return false;
+        if (!set_write_timeout()) { close(fd_); fd_ = -1; return false; }
         sockaddr_un addr{};
         addr.sun_family = AF_UNIX;
         std::snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", path_.c_str());
@@ -104,16 +121,26 @@ public:
         return true;
     }
 
-    void send_report(const HidReport8& r)
+    bool send_report(const HidReport8& r)
     {
-        if (fd_ < 0 && !ensure_connected()) return;
-        ssize_t n = ::send(fd_, r.bytes.data(), r.bytes.size(), MSG_NOSIGNAL);
-        if (n < 0)
-        {
-            if (verbose_) std::cerr << "[hidra] send() failed; will retry connect\n";
-            close(fd_);
-            fd_ = -1;
+        if (shutdown_blocked_ || (fd_ < 0 && !ensure_connected())) return false;
+        size_t offset = 0;
+        while (offset < r.bytes.size()) {
+            const ssize_t n = ::send(fd_, r.bytes.data() + offset, r.bytes.size() - offset, MSG_NOSIGNAL);
+            if (n < 0 && errno == EINTR) continue;
+            if (n < 0 && timed_ && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                if (g_running) continue;  // Preserve the pending report while the reader stalls.
+                shutdown_blocked_ = true;
+            }
+            if (n <= 0) {
+                if (verbose_) std::cerr << "[hidra] send() failed; will retry connect\n";
+                close(fd_);
+                fd_ = -1;
+                return false;
+            }
+            offset += static_cast<size_t>(n);
         }
+        return true;
     }
 
 private:
@@ -121,11 +148,16 @@ private:
     int fd_ = -1;
     bool inherited_ = false;
     bool verbose_ = false;
+    bool timed_ = false;
+    bool shutdown_blocked_ = false;
 };
 
 int main(int argc, char** argv) {
     Args args;
     parse_args(argc, argv, args);
+
+    EdgeTrace trace(args.edge_trace);
+    const bool tracing = trace.enabled();
 
     signal(SIGINT, [](int) { g_running = false; });
     signal(SIGTERM, [](int) { g_running = false; });
@@ -153,7 +185,9 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    HidSocket hid(args.hid_socket, args.hid_fd, args.verbose);
+    HidSocket hid(args.hid_socket, args.hid_fd, args.verbose, args.hid_queue != 0);
+    if (!hid.set_write_timeout()) { std::cerr << "cannot configure HID write timeout\n"; return 2; }
+    HidQueue reports(args.hid_queue, [&](const HidReport8& report){ return hid.send_report(report); });
 
     std::mutex state_mu;
     std::unordered_set<uint8_t> pressed;
@@ -294,7 +328,7 @@ int main(int argc, char** argv) {
                     for (auto u : pressed) { if (v.size() < 6) v.push_back(u); }
                     mods = modifiers;
                 }
-                hid.send_report(build_hid_report(v, mods));
+                reports.submit(build_hid_report(v, mods));
             }
         }
     });
@@ -312,7 +346,7 @@ int main(int argc, char** argv) {
                     mods = modifiers;
                 }
                 auto report = build_hid_report(v, mods);
-                hid.send_report(report);
+                reports.submit(report);
                 ++cnt_emit;
                 ++cnt_quic_snapshots;
             }
@@ -376,7 +410,7 @@ int main(int argc, char** argv) {
                     for (auto u : pressed) { if (v.size() < 6) v.push_back(u); }
                     mods2 = modifiers;
                 }
-                hid.send_report(build_hid_report(v, mods2));
+                reports.submit(build_hid_report(v, mods2));
                 ++cnt_emit;
             }
         }, /*record_size*/16);
@@ -387,10 +421,14 @@ int main(int argc, char** argv) {
     }
 #endif
 
+    if (tracing) std::cerr << "[edge-trace] udp_port=" << sock.local_endpoint().port() << "\n";
     while (g_running) {
         boost::system::error_code ec;
         size_t n = sock.receive_from(boost::asio::buffer(buf), sender, 0, ec);
         if (ec) continue;
+        EdgeSample sample;
+        const uint64_t cpu_start = tracing ? thread_cpu_ns() : 0;
+        if (tracing) sample.recv_ns = now_mono_ns();
         std::string s(buf.data(), n);
 
         // Supported formats:
@@ -423,6 +461,10 @@ int main(int argc, char** argv) {
         std::string key = (idx < tok.size()) ? tok[idx] : "";
 
         uint64_t now_ns = now_mono_ns();
+        if (tracing) {
+            sample.send_ns = t_ns;
+            sample.parsed_ns = now_ns;
+        }
         if (t_ns == 0) t_ns = now_ns;
         double dt_ms = ns_to_ms(now_ns - t_ns);
         if (args.deadline_ms > 0 && dt_ms > (double)args.deadline_ms) {
@@ -444,8 +486,11 @@ int main(int argc, char** argv) {
                 std::lock_guard<std::mutex> lk(state_mu);
                 keymeta[usage].up_marker_ns = t_ns;
             } else if (cmd == "down" || cmd == "up") {
+                uint64_t requested = tracing ? now_mono_ns() : 0;
                 {
                     std::lock_guard<std::mutex> lk(state_mu);
+                    const uint64_t acquired = tracing ? now_mono_ns() : 0;
+                    if (tracing) sample.lock_wait_ns += acquired - requested;
                     auto& km = keymeta[usage];
                     km.last_edge_ns = now_ns;
                     if (cmd == "down") {
@@ -458,16 +503,33 @@ int main(int argc, char** argv) {
                         km.up_marker_ns.reset();
                         km.stuck_reported = false;
                     }
+                    if (tracing) sample.lock_hold_ns += now_mono_ns() - acquired;
                 }
                 std::cerr << "[lat] dt_ms=" << dt_ms << " cmd=" << cmd << " key=" << key << "\n";
                 std::vector<uint8_t> v; v.reserve(6);
                 uint8_t mods;
+                if (tracing) requested = now_mono_ns();
                 {
                     std::lock_guard<std::mutex> lk(state_mu);
+                    const uint64_t acquired = tracing ? now_mono_ns() : 0;
+                    if (tracing) sample.lock_wait_ns += acquired - requested;
                     for (auto u : pressed) { if (v.size() < 6) v.push_back(u); }
                     mods = modifiers;
+                    if (tracing) sample.lock_hold_ns += now_mono_ns() - acquired;
                 }
-                hid.send_report(build_hid_report(v, mods));
+                const auto report = build_hid_report(v, mods);
+                if (tracing) {
+                    sample.state_ready_ns = now_mono_ns();
+                    sample.prewrite_cpu_ns = thread_cpu_ns() - cpu_start;
+                    sample.write_start_ns = now_mono_ns();
+                }
+                const bool written = reports.submit(report);
+                if (tracing) {
+                    sample.done_ns = now_mono_ns();
+                    sample.total_cpu_ns = thread_cpu_ns() - cpu_start;
+                    sample.handoff_ok = written;
+                    trace.append(sample);
+                }
                 ++cnt_emit;
             }
         }
@@ -478,7 +540,7 @@ int main(int argc, char** argv) {
         {
             std::cerr << "[hidra] progress: rx=" << cnt_rx << " emits=" << cnt_emit
                 << " quic_snapshots=" << cnt_quic_snapshots
-                << " socket=" << (hid.ensure_connected() ? "connected" : "waiting") << "\n";
+                << " socket=" << (reports.queued() ? "queued" : (hid.ensure_connected() ? "connected" : "waiting")) << "\n";
             last_beat = now;
         }
     }
@@ -488,5 +550,16 @@ int main(int argc, char** argv) {
         std::cerr << "[hidra] shutting down. totals: rx=" << cnt_rx << " emits=" << cnt_emit << "\n";
     }
     if (watchdog_thr.joinable()) watchdog_thr.join();
+#ifdef HAVE_MSQUIC
+    quicEdges.stop();
+    quicServer.stop();
+#endif
+    reports.finish();
+    if (reports.queued())
+        std::cerr << "[hid-queue] replaced=" << reports.replaced() << " failures=" << reports.failures() << "\n";
+    if (!trace.finish()) {
+        std::cerr << "edge trace capacity exceeded; run incomplete\n";
+        return 3;
+    }
     return 0;
 }

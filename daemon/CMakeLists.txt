@@ -8,7 +8,8 @@ find_package(Threads REQUIRED)
 find_package(Protobuf REQUIRED)
 include_directories(${Protobuf_INCLUDE_DIRS})
 
-find_package(Boost REQUIRED COMPONENTS system)
+# Newer Boost distributions supply Boost.System through headers only.
+find_package(Boost REQUIRED OPTIONAL_COMPONENTS system)
 include_directories(${Boost_INCLUDE_DIRS})
 
 # msquic

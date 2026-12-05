@@ -14,9 +14,34 @@ python3 scripts/check_input_model.py
 
 The first two count columns give peak sends and daemon parses in any sliding half-open 5 ms window within that boot. The span gives one witness for the parse peak. The bucket column gives the smallest whole-token burst capacity that fits that boot at 400 edges/s. All eight boots exceed the initial two-edge assumption. Five tokens cover the archived traces at that rate. Treat larger future bursts as test outcomes and record admission delay, overflow and key state.
 
-The report works through two fixed-priority models. One polls at 5/10/10 ms. The second allows immediate edges within a token bucket and gates repair at 10 ms. The script uses integer microseconds and a 30 µs aggregate blocking allowance for both. A job's thread CPU time, per-core competing execution and time blocked on HID I/O require fresh instrumentation. Elapsed packet or ACK times cannot establish those bounds.
+The report works through two fixed-priority models. One polls at 5/10/10 ms. The second allows immediate edges within a token bucket and gates repair at 10 ms. The script uses integer microseconds and a 30 µs aggregate blocking allowance for both. A job's thread CPU time, per-core competing execution and time blocked on HID I/O require fresh instrumentation. The host experiment below now measures worker CPU and handoff time. Guest-side and interference bounds remain open.
 
-Before restarting the G5, reproduce the ordinary-Linux 1 ms baseline on the LAN. Add sequence IDs, a bounded HID handoff, per-thread CPU time and monotonic enqueue/start/finish timestamps. Implement and verify the release gates, admission and per-thread dispatch policy. Run matched ordinary, FIFO/RM and EDF/CBS trials with identical periodic gates, CPU placement, background load and inputs. Run the immediate-edge policy as a separate comparison. For each policy include open-loop bursts at and above the admitted envelope, deliberate release suppression with authoritative snapshots, and a deliberate CPU budget overrun. Record late, deferred and dropped work, snapshot backlog, and whether a held key repeats or stops. Keep failed runs. Observing a larger CPU time falsifies its assumed execution bound.
+Before restarting the G5, reproduce the ordinary-Linux 1 ms baseline on the LAN. The branch includes a bounded HID writer and per-edge CPU/elapsed tracing. Extend correlation IDs across snapshots and the guest observer, and add writer completion timestamps. Implement and verify the release gates, admission and per-thread dispatch policy. Run matched ordinary, FIFO/RM and EDF/CBS trials with identical periodic gates, CPU placement, background load and inputs. Run the immediate-edge policy as a separate comparison. For each policy include open-loop bursts at and above the admitted envelope, deliberate release suppression with authoritative snapshots, and a deliberate CPU budget overrun. Record late, deferred and dropped work, snapshot backlog, and whether a held key repeats or stops. Keep failed runs. Observing a larger CPU time falsifies its assumed execution bound.
+
+## Reproduce the host handoff and release-loss trials
+
+[6,400 traced edges](../results_rtos/host-handoff/edges.csv.gz) · [16 block records and renderer CPU ticks](../results_rtos/host-handoff/runs.json)
+
+From the repository root, summarize the published measurements:
+
+```bash
+python3 scripts/bench_host_edges.py summary results_rtos/host-handoff/edges.csv.gz
+```
+
+The host-only build exercises the actual UDP daemon and watchdog. It excludes QUIC. GCC 15.2, Boost headers, Python 3 and Blender 5.0.1 were used. The full build for snapshot and guest trials is described below. Fetch the pinned scene with the existing script. Select available CPU IDs and use a fresh output directory:
+
+```bash
+g++ -O2 -std=c++17 -pthread -Idaemon/include daemon/src/main.cpp -o /tmp/qk-host-daemon
+g++ -O2 -std=c++17 -pthread -Idaemon/include daemon/tests/hid_queue.cpp -o /tmp/qk-queue-test
+/tmp/qk-queue-test
+taskset -c 0,1 python3 scripts/run_host_handoff.py --daemon /tmp/qk-host-daemon \
+  --scene "$HOME/quickeys-assets/Sponza/glTF/Sponza.gltf" --cpu 2 --renderer-cpus 2-5 --out /tmp/qk-host-run
+python3 scripts/bench_host_edges.py summary /tmp/qk-host-run/edges.csv.gz
+```
+
+Each block has five alternating edges every 12.5 ms for 80 groups. The generator records planned releases and actual sends. The daemon logs to a regular file. The 80 ms pause withholds the reader at block startup. Each UDP send timestamp identifies one worker row. Full HID reports are paired by stream order and checked against every expected state. `recv_ns` is userspace receive return. `state_ready_ns` follows report construction. `write_start_ns` and `done_ns` surround synchronous write or queue submission. `sink_ns` follows a complete eight-byte read. The queue can deliver before the producer records `done_ns`. Lock wait/hold columns cover the two state-lock sections only. CPU columns are thread time since receive return. The trace buffer holds 65,536 samples and flushes on orderly shutdown. After the timed edges the source suppresses a release with the watchdog on, records whether an unsolicited correction arrived, and restores all-up before exit. A failed block retains its daemon log and any partial traces.
+
+The opt-in daemon flag `--hid-queue 64` puts device writes on a single writer thread. On saturation the newest waiting full state is replaced. Intermediate taps can disappear. On shutdown the daemon reports replacement and failed-write counts. A disconnected sink cannot confirm delivery. The inherited-FD host fixture requires a fresh connection after peer failure. Cross-stream sequence reconciliation and admission control are independent work. The measured software-renderer arm exercises host CPU contention without a guest, hardware encoder or network hop. The suite stops its own renderer after the last block.
 
 ## Laptop B — run the guest and daemon
 
