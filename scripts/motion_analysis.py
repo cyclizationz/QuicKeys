@@ -44,11 +44,23 @@ def summarize(out):
     end = min(source["end_ns"], start+2_000_000_000*source["holds"])
     ticks = [t for t in ticks if start <= t[0] < end]
     failures = [e for e in events if e["kind"]=="failure" and start <= e["ns"] < end]
+    # A daemon receipt can precede Blender dispatch by one or more ticks.
+    # When all physical key transitions are present in order, use the application's
+    # own clock boundaries to assign motion. Retain receipt-based diagnostics
+    # for malformed event sequences and never qualify an unmatched sequence.
+    dispatched = [e for e in events if e["kind"]=="event" and start <= e["ns"] < end]
+    expected_events = [(c["key"].upper(), "PRESS" if c["role"]=="press" else "RELEASE")
+                       for c in commands if c["role"]!="retry"]
+    sequence_matches = [(e["key"], e["value"]) for e in dispatched] == expected_events
     results = []
     for i in range(0,len(commands),3):
         press, release, retry = commands[i:i+3]
         lo = boundary(press)
         hi = boundary(commands[i+3]) if i+3 < len(commands) else end
+        if sequence_matches:
+            idx = 2*(i//3)
+            lo = dispatched[idx]["ns"]
+            hi = dispatched[idx+2]["ns"] if idx+2<len(dispatched) else end
         key = press["key"].upper()
         sign = 1 if key=="W" else -1
         steps = [t for t in ticks if lo <= t[0] < hi]
@@ -68,18 +80,18 @@ def summarize(out):
         observed_repair = bool(ordered and stopped and retry["stamp"] in worker and stop_ns>=rescue_ns)
         stationary = [t for t in after if abs(t[3])<=1e-8 and not t[4]]
         stop_response = (stationary[1][1]-intent)/1e6 if known_intent and len(stationary)>=2 and ordered else None
-        results.append(dict(stop_response_ms=stop_response, hold=press["hold"], omitted=release["omit"], moved=moved,
+        results.append(dict(stop_response_ms=stop_response, stationary_ticks_after_release=len(stationary), hold=press["hold"], omitted=release["omit"], moved=moved,
                             stopped=stopped, ordered_edges=ordered, stopped_after_retry=observed_repair,
                             travel_after_omission_before_retry=sum(abs(t[3]) for t in extra)
                             if known_intent and release["omit"] else None))
     moving = sum(abs(t[3])>1e-8 for t in ticks)
-    ok = (len(commands)==3*source["holds"] and not failures and bool(ticks) and not missing
+    ok = (sequence_matches and len(commands)==3*source["holds"] and not failures and bool(ticks) and not missing
           and set(counts)==attempted and all(n==1 for n in counts.values())
           and all(w["handoff_ok"] for w in workers)
           and all(r["moved"] and r["stopped"] and r["ordered_edges"] and
                   (not r["omitted"] or (r["stopped_after_retry"] and
                    (r["travel_after_omission_before_retry"] is None or r["travel_after_omission_before_retry"]>0))) for r in results))
-    report = dict(passed=ok, path=source["path"], remote=source["remote"], holds=len(results),
+    report = dict(passed=ok, application_sequence_matches=sequence_matches, path=source["path"], remote=source["remote"], holds=len(results),
                   intended_edges=2*len(results), injected_omissions=sum(r["omitted"] for r in results),
                   attempted_datagrams=len(attempted), missing_receipts=missing,
                   duplicate_receipts=sum(max(0,n-1) for n in counts.values()), observer_failures=failures,
