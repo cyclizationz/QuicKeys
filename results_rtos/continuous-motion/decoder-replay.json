@@ -1,0 +1,47 @@
+{
+  "placement": "workstation, local pipe replacing SSH, real-time paced FFmpeg remux of the clean recording",
+  "runs": {
+    "paced": {
+      "max_interpicture_gap_ms": 33.345912,
+      "first_readable_to_first_picture_ms": 3111.627078,
+      "max_lateness_from_first_picture_ms": 0.0,
+      "pictures_over_one_period_late": 0,
+      "decoder_amortized_cpu_ms_per_picture": 3.0348794444444445,
+      "decoded_pictures": 3600,
+      "receiver_readable_to_decoder_exit_s": 59.495493771,
+      "receiver_pts_match": true,
+      "gaps_over_two_periods": 1
+    },
+    "shortprobe": {
+      "receiver_cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+      ],
+      "receiver_policy": 0,
+      "receiver_rt_priority": 0,
+      "max_interpicture_gap_ms": 44.61712,
+      "first_readable_to_first_picture_ms": 91.157622,
+      "max_lateness_from_first_picture_ms": 0.0,
+      "pictures_over_one_period_late": 0,
+      "decoder_amortized_cpu_ms_per_picture": 2.8299213888888892,
+      "decoded_pictures": 3600,
+      "receiver_readable_to_decoder_exit_s": 59.493728454,
+      "receiver_pts_match": true,
+      "gaps_over_two_periods": 19
+    }
+  }
+}

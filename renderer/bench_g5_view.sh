@@ -123,14 +123,16 @@ fi
 python3 - "$out" "$mode" <<'PY'
 import json, os, resource, subprocess, sys, time
 from pathlib import Path
+from renderer.g5_return import stream_output
 out = Path(sys.argv[1])
 env = dict(os.environ, CAPTURE_SIZE="1920x1080", VIDEO_KBPS="12000", ENCODER="h264_nvenc",
            QK_FRAMES="3600", QK_LOCAL_TS=str(out/"viewport.ts"), QK_PROGRESS=str(out/"ffmpeg.progress"))
-with (out/"encoder.log").open("w") as log:
+env.pop("QK_RETURN_PIPE", None)
+with (out/"encoder.log").open("w") as log, stream_output(out, env, log) as (output, receiver):
     accounting = resource.getrusage(resource.RUSAGE_CHILDREN)
     start_ns = time.monotonic_ns()
     proc = subprocess.Popen(["bash", "renderer/stream_x11.sh", "127.0.0.1"], env=env,
-                            stdout=log, stderr=log)
+                            stdout=output, stderr=log)
     policies = set()
     try:
         try:
@@ -164,8 +166,22 @@ summary = dict(ffmpeg_cpu_s=ffmpeg_cpu_s, ffmpeg_amortized_cpu_ms_per_picture=10
                gpu=(out/"device.csv").read_text().splitlines()[1:],
                viewport_gpu=next((line for line in (out/"blender.log").read_text().splitlines()
                                   if "QuicKeys: viewport GPU" in line), None))
+if receiver is not None:
+    from fractions import Fraction
+    sender = json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0",
+        "-show_entries","stream=time_base:packet=pts","-of","json",str(out/"viewport.ts")]))
+    src_tb = Fraction(sender["streams"][0]["time_base"])
+    rows = [json.loads(row) for row in (out/"g5-decode.jsonl").read_text().splitlines()]
+    dst_tb = Fraction(next(row["value"] for row in rows if row["kind"]=="timebase"))
+    src_pts = [int(row["pts"])*src_tb for row in sender["packets"]]
+    dst_pts = [row["pts"]*dst_tb for row in rows if row["kind"]=="picture"]
+    summary["receiver_pts_match"] = src_pts==dst_pts
+    summary.update(endpoint="local file and G5 decoder", return_video=receiver,
+                   receiver_count_matches=receiver["decoded_pictures"]==frames)
 (out/"summary.json").write_text(json.dumps(summary, indent=2)+"\n")
 print(json.dumps(summary, indent=2))
+if receiver is not None and not (summary["receiver_count_matches"] and summary["receiver_pts_match"]):
+    sys.exit("G5 decoded picture count or PTS sequence differs; inspect g5-decode.jsonl")
 PY
 kill -0 "$blender_pid" || { echo "Renderer exited before trial verification" >&2; exit 1; }
 

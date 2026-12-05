@@ -72,6 +72,8 @@ def run(a, connected_hid=None):
             if a.peer:
                 cmd += ["--peer", a.peer]
             if a.ssh:
+                if os.environ.get("QK_G5_INPUT_CPUS"):
+                    cmd = ["taskset","-c",os.environ["QK_G5_INPUT_CPUS"],*cmd]
                 ssh = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
                        "-o","ServerAliveInterval=5","-o","ServerAliveCountMax=2"]
                 if a.identity:

@@ -26,7 +26,10 @@ if [[ -n "${QK_FRAMES:-}" ]]; then
 fi
 destination="udp://${peer}:${port}?pkt_size=1316"
 file_options=()
-if [[ -n "${QK_LOCAL_TS:-}" ]]; then
+if [[ ${QK_RETURN_PIPE:-0} == 1 ]]; then
+    destination=pipe:1
+    file_options=(-nostdin)
+elif [[ -n "${QK_LOCAL_TS:-}" ]]; then
     destination=$QK_LOCAL_TS
     file_options=(-nostdin -n)
 fi

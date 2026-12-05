@@ -1,0 +1,286 @@
+{
+  "clean": {
+    "window_px": [
+      1920,
+      1080
+    ],
+    "visual_samples_s": [
+      0,
+      15,
+      59
+    ],
+    "splash_in_samples": false,
+    "media": {
+      "ffmpeg_cpu_s": 22.039690999999998,
+      "ffmpeg_amortized_cpu_ms_per_picture": 6.1221363888888884,
+      "ffmpeg_policy_rtpriority_nice": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "capture_start_ns": 46537239363756,
+      "capture_end_ns": 46597433967472,
+      "stream": {
+        "codec_name": "h264",
+        "width": 1920,
+        "height": 1080,
+        "nb_read_frames": "3600"
+      },
+      "capture_encode_wall_s": 60.194603716,
+      "output_pictures_per_s": 59.806025420233865,
+      "mpegts_bytes": 92658996,
+      "endpoint": "file on render host",
+      "capture_mode": "local",
+      "gpu": [
+        "NVIDIA GeForce RTX 5070 Ti, 615.71.09"
+      ],
+      "viewport_gpu": "QuicKeys: viewport GPU NVIDIA Corporation / NVIDIA GeForce RTX 5070 Ti/PCIe/SSE2",
+      "motion_block_within_capture_process": true
+    },
+    "motion": {
+      "passed": true,
+      "path": "forwarded UDP",
+      "remote": false,
+      "holds": 28,
+      "intended_edges": 56,
+      "injected_omissions": 0,
+      "attempted_datagrams": 84,
+      "missing_receipts": [],
+      "duplicate_receipts": 0,
+      "observer_failures": [],
+      "moving_ticks": 3024,
+      "total_ticks": 3360,
+      "motion_tick_fraction": 0.9,
+      "tasks": {
+        "source": {
+          "jobs": 84,
+          "gap_ms": {
+            "min": 79.994775,
+            "median": 119.997754,
+            "max": 1800.017923
+          },
+          "cpu_us": {
+            "min": 24.416,
+            "median": 33.658,
+            "max": 50.616
+          },
+          "deadline_ms": 2,
+          "observed_response_max_ms": 0.127707,
+          "misses": 0
+        },
+        "edge_worker": {
+          "jobs": 84,
+          "gap_ms": {
+            "min": 79.973362,
+            "median": 119.986274,
+            "max": 1800.056591
+          },
+          "cpu_us": {
+            "min": 17.423,
+            "median": 22.106,
+            "max": 44.854
+          },
+          "deadline_ms": 2,
+          "observed_response_max_ms": 0.044529,
+          "misses": 0
+        },
+        "camera_tick": {
+          "jobs": 3360,
+          "gap_ms": {
+            "min": 11.701189,
+            "median": 13.925753,
+            "max": 22.774813
+          },
+          "cpu_us": {
+            "min": 37.34,
+            "median": 43.843,
+            "max": 175.67
+          },
+          "deadline_ms": 16.666666666666668,
+          "observed_response_max_ms": 0.179292,
+          "misses": 0
+        }
+      },
+      "source_policy": 0,
+      "source_priority": 0,
+      "scheduler": {
+        "daemon": [
+          [
+            0,
+            0
+          ]
+        ],
+        "blender": [
+          [
+            0,
+            0
+          ]
+        ]
+      },
+      "primary_stop": {
+        "deadline_ms": 50,
+        "measured": 28,
+        "response_ms": {
+          "min": 37.185562,
+          "median": 40.779284000000004,
+          "max": 43.591795
+        },
+        "misses": 0
+      }
+    },
+    "unintended_travel_before_retry": []
+  },
+  "withheld": {
+    "window_px": [
+      1920,
+      1080
+    ],
+    "visual_samples_s": [
+      0,
+      15,
+      59
+    ],
+    "splash_in_samples": false,
+    "media": {
+      "ffmpeg_cpu_s": 22.843765,
+      "ffmpeg_amortized_cpu_ms_per_picture": 6.3454902777777775,
+      "ffmpeg_policy_rtpriority_nice": [
+        [
+          0,
+          0,
+          0
+        ]
+      ],
+      "capture_start_ns": 46640904073627,
+      "capture_end_ns": 46701103508669,
+      "stream": {
+        "codec_name": "h264",
+        "width": 1920,
+        "height": 1080,
+        "nb_read_frames": "3600"
+      },
+      "capture_encode_wall_s": 60.199435042,
+      "output_pictures_per_s": 59.801225667455995,
+      "mpegts_bytes": 92656928,
+      "endpoint": "file on render host",
+      "capture_mode": "local",
+      "gpu": [
+        "NVIDIA GeForce RTX 5070 Ti, 615.71.09"
+      ],
+      "viewport_gpu": "QuicKeys: viewport GPU NVIDIA Corporation / NVIDIA GeForce RTX 5070 Ti/PCIe/SSE2",
+      "motion_block_within_capture_process": true
+    },
+    "motion": {
+      "passed": true,
+      "path": "forwarded UDP",
+      "remote": false,
+      "holds": 28,
+      "intended_edges": 56,
+      "injected_omissions": 7,
+      "attempted_datagrams": 77,
+      "missing_receipts": [],
+      "duplicate_receipts": 0,
+      "observer_failures": [],
+      "moving_ticks": 3073,
+      "total_ticks": 3360,
+      "motion_tick_fraction": 0.9145833333333333,
+      "tasks": {
+        "source": {
+          "jobs": 84,
+          "gap_ms": {
+            "min": 79.992196,
+            "median": 119.997623,
+            "max": 1800.008998
+          },
+          "cpu_us": {
+            "min": 24.927,
+            "median": 35.676500000000004,
+            "max": 50.886
+          },
+          "deadline_ms": 2,
+          "observed_response_max_ms": 0.123853,
+          "misses": 0
+        },
+        "edge_worker": {
+          "jobs": 77,
+          "gap_ms": {
+            "min": 79.958202,
+            "median": 119.99101150000001,
+            "max": 1920.030269
+          },
+          "cpu_us": {
+            "min": 16.391,
+            "median": 23.985,
+            "max": 41.708
+          },
+          "deadline_ms": 2,
+          "observed_response_max_ms": 0.040641,
+          "misses": 0
+        },
+        "camera_tick": {
+          "jobs": 3360,
+          "gap_ms": {
+            "min": 11.494571,
+            "median": 14.144872,
+            "max": 22.899988
+          },
+          "cpu_us": {
+            "min": 37.06,
+            "median": 43.4915,
+            "max": 179.578
+          },
+          "deadline_ms": 16.666666666666668,
+          "observed_response_max_ms": 0.183365,
+          "misses": 0
+        }
+      },
+      "source_policy": 0,
+      "source_priority": 0,
+      "scheduler": {
+        "daemon": [
+          [
+            0,
+            0
+          ]
+        ],
+        "blender": [
+          [
+            0,
+            0
+          ]
+        ]
+      },
+      "primary_stop": {
+        "deadline_ms": 50,
+        "measured": 21,
+        "response_ms": {
+          "min": 39.786314,
+          "median": 42.801022,
+          "max": 46.391194
+        },
+        "misses": 0
+      },
+      "repaired_stop": {
+        "deadline_ms": 170,
+        "measured": 7,
+        "response_ms": {
+          "min": 156.364432,
+          "median": 160.472711,
+          "max": 163.160398
+        },
+        "misses": 0
+      }
+    },
+    "unintended_travel_before_retry": [
+      0.29290294647216797,
+      0.29269886016845703,
+      0.2928581237792969,
+      0.2928924560546875,
+      0.2928333282470703,
+      0.29399871826171875,
+      0.2925891876220703
+    ]
+  }
+}

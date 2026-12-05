@@ -1,0 +1,60 @@
+{
+  "clean": {
+    "pictures": 3600,
+    "duration_s": 59.99999966666667,
+    "ts_bytes": 92658996,
+    "mean_mbit_s": 12.354532868636294,
+    "mean_picture_bytes": 25738.61,
+    "p99_picture_bytes": 191008,
+    "max_picture_bytes": 235940,
+    "constant_service_scenarios": [
+      {
+        "mbit_s": 12,
+        "isolated_largest_ms": 157.29333333333332,
+        "max_fifo_ms": 1900.5946666666987,
+        "over_one_period": 3600
+      },
+      {
+        "mbit_s": 20,
+        "isolated_largest_ms": 94.376,
+        "max_fifo_ms": 94.3759999999969,
+        "over_one_period": 513
+      },
+      {
+        "mbit_s": 100,
+        "isolated_largest_ms": 18.8752,
+        "max_fifo_ms": 18.87519999999654,
+        "over_one_period": 19
+      }
+    ]
+  },
+  "withheld": {
+    "pictures": 3600,
+    "duration_s": 59.99999966666667,
+    "ts_bytes": 92656928,
+    "mean_mbit_s": 12.354257135301427,
+    "mean_picture_bytes": 25738.035555555554,
+    "p99_picture_bytes": 215636,
+    "max_picture_bytes": 247032,
+    "constant_service_scenarios": [
+      {
+        "mbit_s": 12,
+        "isolated_largest_ms": 164.688,
+        "max_fifo_ms": 1901.5973333334202,
+        "over_one_period": 3600
+      },
+      {
+        "mbit_s": 20,
+        "isolated_largest_ms": 98.8128,
+        "max_fifo_ms": 98.81279999999992,
+        "over_one_period": 594
+      },
+      {
+        "mbit_s": 100,
+        "isolated_largest_ms": 19.76256,
+        "max_fifo_ms": 19.762559999999986,
+        "over_one_period": 50
+      }
+    ]
+  }
+}

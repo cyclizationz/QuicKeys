@@ -30,7 +30,7 @@ def run(args):
                     udp.sendto(f"t={sent} {edge} {key}".encode(), (args.peer, args.port))
                 emit(row)
                 records.append(dict(row, cpu_ns=time.thread_time_ns()-cpu, finish_ns=time.monotonic_ns()))
-    emit(dict(kind="motion_end", source=records, policy=os.sched_getscheduler(0),
+    emit(dict(kind="motion_end", source=records, cpus=sorted(os.sched_getaffinity(0)), policy=os.sched_getscheduler(0),
               priority=os.sched_getparam(0).sched_priority))
 
 
