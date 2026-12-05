@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Bounded local-media control on the dedicated G5 display. Invoke via bash.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export DISPLAY=${DISPLAY:-:0}
+umask 077
+out=$(mktemp -d "${HOME}/qk1080-results.XXXXXXXX")
+echo "Trial directory: $out"
+nvidia-smi --query-gpu=name,driver_version --format=csv > "$out/device.csv"
+cat "$out/device.csv"
+xdpyinfo > "$out/display.txt" || { echo "No accessible dedicated X11 display at $DISPLAY" >&2; exit 1; }
+grep -Eq 'dimensions: +1920x1080 pixels' "$out/display.txt" || { echo "Trial requires a 1920x1080 X11 display" >&2; exit 1; }
+glxinfo -B > "$out/glx.txt"
+grep -Ei 'OpenGL renderer string:.*NVIDIA' "$out/glx.txt" || { echo "Display did not report an NVIDIA renderer" >&2; exit 1; }
+asset=${QK_SCENE_DIR:-"$HOME/quickeys-assets/Sponza"}
+scene="$asset/glTF/Sponza.gltf"
+if ! python3 - "$scene" <<'PY'
+import json, sys
+from pathlib import Path
+from urllib.parse import unquote
+p = Path(sys.argv[1])
+if not p.is_file():
+    sys.exit(1)
+d = json.loads(p.read_text())
+sys.exit(0 if all((p.parent / unquote(o["uri"])).is_file() for o in d["buffers"] + d["images"]) else 1)
+PY
+then
+    python3 renderer/fetch_sponza.py "$asset"
+fi
+blender_pid=
+monitor_pid=
+cleanup() {
+    for pid in "$monitor_pid" "$blender_pid"; do
+        if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi
+    done
+}
+trap cleanup EXIT
+blender --factory-startup -W --python-exit-code 1 --python renderer/sponza_view.py -- "$scene" > "$out/blender.log" 2>&1 &
+blender_pid=$!
+for ((i=0;i<180;i++)); do
+    grep -q 'QuicKeys: camera controls active' "$out/blender.log" && break
+    kill -0 "$blender_pid" || { tail "$out/blender.log"; exit 1; }
+    sleep 1
+done
+grep -q 'QuicKeys: camera controls active' "$out/blender.log" || { echo "Viewport did not become ready" >&2; exit 1; }
+sleep 30
+kill -0 "$blender_pid"
+nvidia-smi dmon -s umt -d 1 > "$out/gpu.log" 2>&1 &
+monitor_pid=$!
+python3 - "$out" <<'PY'
+import json, os, subprocess, sys, time
+from pathlib import Path
+out = Path(sys.argv[1])
+env = dict(os.environ, CAPTURE_SIZE="1920x1080", VIDEO_KBPS="12000", ENCODER="h264_nvenc",
+           QK_FRAMES="3600", QK_LOCAL_TS=str(out/"viewport.ts"), QK_PROGRESS=str(out/"ffmpeg.progress"))
+with (out/"encoder.log").open("w") as log:
+    start = time.monotonic()
+    subprocess.run(["bash", "renderer/stream_x11.sh", "127.0.0.1"], env=env,
+                   stdout=log, stderr=log, timeout=150, check=True)
+    elapsed = time.monotonic()-start
+info = json.loads(subprocess.check_output(["ffprobe","-v","error","-count_frames","-select_streams","v:0",
+    "-show_entries","stream=width,height,codec_name,nb_read_frames","-of","json",str(out/"viewport.ts")]))["streams"][0]
+frames = int(info["nb_read_frames"])
+if (info["width"], info["height"], info["codec_name"], frames) != (1920,1080,"h264",3600):
+    raise RuntimeError(f"Unexpected encoded output: {info}")
+summary = dict(stream=info, capture_encode_wall_s=elapsed, output_pictures_per_s=frames/elapsed,
+               mpegts_bytes=(out/"viewport.ts").stat().st_size, endpoint="local file on G5")
+(out/"summary.json").write_text(json.dumps(summary, indent=2)+"\n")
+print(json.dumps(summary, indent=2))
+PY
+kill -0 "$blender_pid" || { echo "Renderer exited before trial verification" >&2; exit 1; }

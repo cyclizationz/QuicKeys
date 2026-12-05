@@ -19,9 +19,15 @@ if [[ -n "${QK_FRAMES:-}" ]]; then
     [[ "$QK_FRAMES" =~ ^[1-9][0-9]*$ ]] || { echo "QK_FRAMES must be positive" >&2; exit 2; }
     limit=(-frames:v "$QK_FRAMES")
 fi
-exec ffmpeg "${progress[@]}" -hide_banner -f x11grab -draw_mouse 0 -framerate 60 \
+destination="udp://${peer}:${port}?pkt_size=1316"
+file_options=()
+if [[ -n "${QK_LOCAL_TS:-}" ]]; then
+    destination=$QK_LOCAL_TS
+    file_options=(-nostdin -n)
+fi
+exec ffmpeg "${file_options[@]}" "${progress[@]}" -hide_banner -f x11grab -draw_mouse 0 -framerate 60 \
   -video_size "${CAPTURE_SIZE:-1920x1080}" -i "${DISPLAY:?Set the guest X11 display}+0,0" \
   "${limit[@]}" -an -pix_fmt yuv420p -c:v "$encoder" "${options[@]}" -bf 0 -g 60 \
   -b:v "${rate}k" -maxrate "${rate}k" -bufsize "$((rate / 4))k" \
   -muxdelay 0 -muxpreload 0 -mpegts_flags +resend_headers -f mpegts \
-  "udp://${peer}:${port}?pkt_size=1316"
+  "$destination"

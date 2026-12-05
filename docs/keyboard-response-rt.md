@@ -170,6 +170,8 @@ python3 scripts/wan_gaps.py analyze --hz 60 \
   --receiver results_rtos/sponza-1080-control/probe-recv.csv.gz --out /tmp/qk-loopback-gaps.csv
 ```
 
+On a dedicated, NVIDIA-accelerated 1920×1080 X11 display, run `DISPLAY=:0 bash renderer/bench_g5_view.sh` from the checkout for the G5-only measurement. It verifies the display and scene, warms up the moving-light viewport, times a 3,600-picture NVENC capture to a local MPEG-TS file, and verifies the output by decoding it. The JSON printed to the terminal gives achieved output pictures/s including sender startup. The GPU log, video and detailed timestamps stay in the printed trial directory. A WAN receiver and a count of unique scene redraws are separate measurements.
+
 Use the existing US-East G5 as the **render server** for the graphics trial and the laptop as the receiver. Record this direction separately from earlier plans that kept the render server on the LAN. Use a private route between the endpoints. Keep the regional hardware workload and profile fixed for a location comparison.
 
 1. Start a dedicated 1920×1080 accelerated X11 session on the G5. Verify the display dimensions with `xdpyinfo`, GPU renderer with `glxinfo -B`, and encoder activity with `nvidia-smi dmon -s umt`. Start the pinned Sponza scene using the Blender command in this runbook. Warm up until the textured viewport and moving light are visible. Record the driver, Blender version, route, resolution, and warmup time. A virtual screen using software GL is a separate cohort.

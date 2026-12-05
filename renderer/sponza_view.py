@@ -100,7 +100,9 @@ def start_view():
         space.show_gizmo = False
         space.region_3d.view_perspective = "CAMERA"
         space.region_3d.view_camera_zoom = 18
-        bpy.ops.view3d.quickeys_camera("INVOKE_DEFAULT")
+        result = bpy.ops.view3d.quickeys_camera("INVOKE_DEFAULT")
+        if "RUNNING_MODAL" in result:
+            print("QuicKeys: camera controls active", flush=True)
     return None
 
 
