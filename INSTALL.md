@@ -99,4 +99,4 @@ Use a fresh CSV filename for each run. The benchmark times each UDP send through
 
 A supervisor can pass a connected Unix stream endpoint to the daemon with `--hid-fd N` in place of `--hid-socket PATH`. Pair it with QEMU's `-chardev socket,id=hidkbd,fd=M,server=off` on the opposite endpoint. This mode requires the supervising process to pass the descriptors across exec and recreate the pair after a disconnect.
 
-For a measurement across two machines, follow the [peer runbook and English report](docs/keyboard-response-rt.md). Use the benchmark's `--peer` option on the sending laptop.
+For guest-confirmed measurements across two machines, use the benchmark's `--peer` option on the sending laptop. For the distinct renderer/input/return-video experiment, see the [WAN matrix runner](scripts/run_wan_matrix.py) and the [recorded matrix](results_rtos/wan-matrix/).

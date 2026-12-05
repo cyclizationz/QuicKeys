@@ -12,4 +12,4 @@ See **INSTALL.md** for setup. TL;DR:
 
 ## Remote camera control and keyboard response
 
-[English report (PDF)](docs/keyboard-response-rt.pdf) · [Sponza renderer and WAN runbook](docs/keyboard-response-rt.md) · [Per-edge traces](results_rtos/guest-auxtimes.csv.gz)
+The [six-condition WAN matrix](results_rtos/wan-matrix/) contains the G5 input, camera, and return-video measurements. The [matrix runner](scripts/run_wan_matrix.py) and [analysis script](scripts/analyze_wan_matrix.py) reproduce the experiment and its scores. The [guest control traces](results_rtos/guest-auxtimes.csv.gz) document the separate USB input experiment.
