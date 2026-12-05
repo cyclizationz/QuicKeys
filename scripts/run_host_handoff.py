@@ -13,10 +13,18 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def cpu_ticks(pid):
+def renderer_sample(pid):
     # Process stat includes all Blender threads. Fields 14/15 follow comm and state.
-    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
-    return int(fields[11]) + int(fields[12])
+    proc = Path(f"/proc/{pid}")
+    fields = (proc / "stat").read_text().rsplit(")", 1)[1].split()
+    stamp = time.monotonic_ns()
+    memory = {}
+    for line in (proc / "status").read_text().splitlines():
+        key, _, value = line.partition(":")
+        if key in ("VmRSS", "VmHWM"):
+            memory[key] = int(value.split()[0])
+    return dict(stamp_ns=stamp, cpu_ticks=int(fields[11]) + int(fields[12]),
+                rss_kib=memory["VmRSS"], lifetime_peak_rss_kib=memory["VmHWM"])
 
 
 def run_blocks(args, condition, runs, renderer=None):
@@ -24,7 +32,7 @@ def run_blocks(args, condition, runs, renderer=None):
     for repetition, order in [("a", arms), ("b", reversed(arms))]:
         for name, pause, capacity in order:
             path = args.out / f"{condition}-{name}-{repetition}"
-            ticks = cpu_ticks(renderer.pid) if renderer else 0
+            before = renderer_sample(renderer.pid) if renderer else None
             subprocess.run([sys.executable, str(ROOT / "scripts/bench_host_edges.py"), "run",
                             "--daemon", str(args.daemon), "--out", str(path), "--cpu", str(args.cpu),
                             "--pause-ms", str(pause), "--hid-queue", str(capacity)], check=True)
@@ -32,7 +40,10 @@ def run_blocks(args, condition, runs, renderer=None):
             if renderer:
                 if renderer.poll() is not None:
                     raise RuntimeError("renderer exited during the block")
-                record["renderer_cpu_ticks"] = cpu_ticks(renderer.pid) - ticks
+                after = renderer_sample(renderer.pid)
+                record["renderer_before"] = before
+                record["renderer_after"] = after
+                record["renderer_cpu_ticks"] = after["cpu_ticks"] - before["cpu_ticks"]
                 if record["renderer_cpu_ticks"] <= 0:
                     raise RuntimeError("renderer consumed no CPU during the block")
             runs[path.name] = record

@@ -43,6 +43,25 @@ Each block has five alternating edges every 12.5 ms for 80 groups. The generator
 
 The opt-in daemon flag `--hid-queue 64` puts device writes on a single writer thread. On saturation the newest waiting full state is replaced. Intermediate taps can disappear. On shutdown the daemon reports replacement and failed-write counts. A disconnected sink cannot confirm delivery. The inherited-FD host fixture requires a fresh connection after peer failure. Cross-stream sequence reconciliation and admission control are independent work. The measured software-renderer arm exercises host CPU contention without a guest, hardware encoder or network hop. The suite stops its own renderer after the last block.
 
+## Renderer resource accounting
+
+The [renderer counter run](../results_rtos/renderer-resources/runs.json) repeats the host handoff suite with matching before/after Blender process counters. Each render window covers a complete benchmark invocation, including startup and the suppressed-release observation. The inner keyboard timestamps cover a shorter interval. Reproduce with the same suite command above in a fresh output directory. From the repository root, summarize the archived resource windows with:
+
+```python
+import json
+from pathlib import Path
+
+data = json.loads(Path("results_rtos/renderer-resources/runs.json").read_text())
+windows = [b for b in data["blocks"].values() if "renderer_before" in b]
+seconds = sum((b["renderer_after"]["stamp_ns"] - b["renderer_before"]["stamp_ns"]) / 1e9
+              for b in windows)
+cpu = sum(b["renderer_cpu_ticks"] for b in windows) / data["clock_ticks_per_s"]
+peak_gib = max(b["renderer_after"]["lifetime_peak_rss_kib"] for b in windows) / 2**20
+print(f"{seconds:.3f} wall s, {cpu:.2f} CPU s, {cpu/seconds:.2f} cores, {peak_gib:.2f} GiB peak RSS")
+```
+
+The **1080p60 hardware profile** in report §3.2 is a different workload. On the accelerated render host, compare idle, Sponza viewport only, and Sponza plus capture/NVENC at matched scene, camera replay, resolution and clocks. For each block collect renderer and FFmpeg process CPU separately, sender and receiver counts and bytes, and decoded throughput. On the assigned NVIDIA device, run `nvidia-smi dmon -i 0 -s umt -d 1 -c 60` during each 60-second block. Preserve unsupported counters as missing. Record baseline and loaded framebuffer memory, SM, encoder and PCIe samples. Device-level samples include other work on that device. FFmpeg's periodic progress output can identify encoder/output backlogs. These external counters require no game hooks. Per-picture graphics and encoder service times remain open when only aggregate counters are available. [NVIDIA counter definitions](https://docs.nvidia.com/deploy/nvidia-smi/index.html#device-monitoring) · [FFmpeg progress output](https://ffmpeg.org/ffmpeg.html)
+
 ## Laptop B — run the guest and daemon
 
 Use the branch's patched QEMU 8.2.0 and rebuild the daemon on B using the dependencies in [INSTALL.md](../INSTALL.md). The repository includes an old build directory with machine-specific paths, so use a fresh build directory. Use a dedicated test VM with an idle keyboard. Run the UDP session on your LAN or a private peer VPN. The UDP receiver accepts raw keyboard events. Keep it off the public interface.
