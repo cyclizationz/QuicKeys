@@ -2,13 +2,21 @@
 # Bounded local-media control on the dedicated G5 display. Invoke via bash.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ ${1:-} == --headless ]]; then exec bash renderer/g5_headless_x.sh; fi
+if (( $# )); then echo "Usage: bash renderer/bench_g5_view.sh [--headless]" >&2; exit 2; fi
 export DISPLAY=${DISPLAY:-:0}
 umask 077
 out=$(mktemp -d "${HOME}/qk1080-results.XXXXXXXX")
 echo "Trial directory: $out"
 nvidia-smi --query-gpu=name,driver_version --format=csv > "$out/device.csv"
 cat "$out/device.csv"
-xdpyinfo > "$out/display.txt" || { echo "No accessible dedicated X11 display at $DISPLAY" >&2; exit 1; }
+for pair in xdpyinfo:x11-utils glxinfo:mesa-utils blender:blender ffmpeg:ffmpeg ffprobe:ffmpeg; do
+    if ! command -v "${pair%%:*}" >/dev/null; then
+        echo "Missing ${pair%%:*} (Ubuntu package ${pair#*:}). Display $DISPLAY has not been verified." >&2
+        exit 1
+    fi
+done
+xdpyinfo > "$out/display.txt" || { echo "Cannot access $DISPLAY with this login. For a headless G5 use --headless." >&2; exit 1; }
 grep -Eq 'dimensions: +1920x1080 pixels' "$out/display.txt" || { echo "Trial requires a 1920x1080 X11 display" >&2; exit 1; }
 glxinfo -B > "$out/glx.txt"
 grep -Ei 'OpenGL renderer string:.*NVIDIA' "$out/glx.txt" || { echo "Display did not report an NVIDIA renderer" >&2; exit 1; }

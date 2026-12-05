@@ -170,7 +170,9 @@ python3 scripts/wan_gaps.py analyze --hz 60 \
   --receiver results_rtos/sponza-1080-control/probe-recv.csv.gz --out /tmp/qk-loopback-gaps.csv
 ```
 
-On a dedicated, NVIDIA-accelerated 1920×1080 X11 display, run `DISPLAY=:0 bash renderer/bench_g5_view.sh` from the checkout for the G5-only measurement. It verifies the display and scene, warms up the moving-light viewport, times a 3,600-picture NVENC capture to a local MPEG-TS file, and verifies the output by decoding it. The JSON printed to the terminal gives achieved output pictures/s including sender startup. The GPU log, video and detailed timestamps stay in the printed trial directory. A WAN receiver and a count of unique scene redraws are separate measurements.
+On a headless single-GPU Ubuntu G5, run `bash renderer/bench_g5_view.sh --headless` via SSH. This mode uses passwordless sudo to install missing benchmark utilities, starts a cookie-authenticated temporary NVIDIA Xorg display at 1920×1080, and stops it after the trial. The existing NVIDIA installation must include its Xorg display driver. The command prints the Xorg log directory as well as the trial directory. It leaves the EC2 instance running.
+
+On an existing dedicated, NVIDIA-accelerated 1920×1080 X11 display, run `DISPLAY=:0 bash renderer/bench_g5_view.sh` from the checkout for the G5-only measurement. It verifies the display and scene, warms up the moving-light viewport, times a 3,600-picture NVENC capture to a local MPEG-TS file, and verifies the output by decoding it. The JSON printed to the terminal gives achieved output pictures/s including sender startup. The GPU log, video and detailed timestamps stay in the printed trial directory. A WAN receiver and a count of unique scene redraws are separate measurements.
 
 Use the existing US-East G5 as the **render server** for the graphics trial and the laptop as the receiver. Record this direction separately from earlier plans that kept the render server on the LAN. Use a private route between the endpoints. Keep the regional hardware workload and profile fixed for a location comparison.
 
