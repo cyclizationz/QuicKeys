@@ -44,6 +44,7 @@ struct Args {
     std::string edge_trace;
     std::string writer_trace;
     size_t hid_queue = 0;
+    bool benchmark_snapshots = false;
     bool verbose = false;
 };
 
@@ -58,6 +59,8 @@ static void parse_args(int argc, char** argv, Args& a) {
                 a.udp_bind = v.substr(0,pos);
                 a.udp_port = static_cast<uint16_t>(std::stoi(v.substr(pos+1)));
             }
+        } else if (s == "--benchmark-snapshots") {
+            a.benchmark_snapshots = true;
         } else if (s == "--hid-queue") {
             const int capacity = std::stoi(next());
             if (capacity < 1 || capacity > 65536) throw std::invalid_argument("--hid-queue requires 1..65536 slots");
@@ -159,6 +162,10 @@ int main(int argc, char** argv) {
     Args args;
     parse_args(argc, argv, args);
 
+    if (args.benchmark_snapshots && (args.udp_bind != "127.0.0.1" || !args.hid_fd)) {
+        std::cerr << "benchmark snapshots require loopback and an inherited HID sink\n";
+        return 2;
+    }
     EdgeTrace trace(args.edge_trace);
     const bool tracing = trace.enabled();
 
@@ -352,24 +359,23 @@ int main(int argc, char** argv) {
         }
     });
 
+    auto receive_snapshot = [&](const uint8_t* data, size_t len) {
+        if (!parse_snapshot(data, len)) return;
+        std::vector<uint8_t> usages;
+        uint8_t mods;
+        {
+            std::lock_guard<std::mutex> lk(state_mu);
+            for (auto u : pressed) { if (usages.size() < 6) usages.push_back(u); }
+            mods = modifiers;
+        }
+        reports.submit(build_hid_report(usages, mods));
+        ++cnt_emit;
+        ++cnt_quic_snapshots;
+    };
 #ifdef HAVE_MSQUIC
     MsQuicServer quicServer;
     bool quic_started = quicServer.start("0.0.0.0", 4445, "hidra-snp",
-        [&](const uint8_t* data, size_t len, uint64_t, uint32_t){
-            if (parse_snapshot(data, len)) {
-                std::vector<uint8_t> v; v.reserve(6);
-                uint8_t mods;
-                {
-                    std::lock_guard<std::mutex> lk(state_mu);
-                    for (auto u : pressed) { if (v.size() < 6) v.push_back(u); }
-                    mods = modifiers;
-                }
-                auto report = build_hid_report(v, mods);
-                reports.submit(report);
-                ++cnt_emit;
-                ++cnt_quic_snapshots;
-            }
-        }, /*record_size*/52);
+        [&](const uint8_t* data, size_t len, uint64_t, uint32_t) { receive_snapshot(data, len); }, 52);
     if (quic_started) {
         if (args.verbose) std::cerr << "[hidra] msquic snapshot listener on :4445 (ALPN hidra-snp)\n";
     } else {
@@ -445,6 +451,11 @@ int main(int argc, char** argv) {
         boost::system::error_code ec;
         size_t n = sock.receive_from(boost::asio::buffer(buf), sender, 0, ec);
         if (ec) continue;
+        // The benchmark terminates authenticated QUIC in a user-space relay.
+        if (args.benchmark_snapshots && n == 52 && buf[0] == 0) {
+            receive_snapshot(reinterpret_cast<const uint8_t*>(buf.data()), n);
+            continue;
+        }
         EdgeSample sample;
         const uint64_t cpu_start = tracing ? thread_cpu_ns() : 0;
         if (tracing) sample.recv_ns = now_mono_ns();
@@ -576,6 +587,7 @@ int main(int argc, char** argv) {
     reports.finish();
     if (reports.queued())
         std::cerr << "[hid-queue] replaced=" << reports.replaced() << " failures=" << reports.failures() << "\n";
+    if (args.benchmark_snapshots) std::cerr << "[benchmark] snapshots=" << cnt_quic_snapshots << "\n";
     if (!trace.finish()) {
         std::cerr << "edge trace capacity exceeded; run incomplete\n";
         return 3;

@@ -113,11 +113,21 @@ echo "Review viewport framing and overlays in $out/preview.jpg"
 nvidia-smi dmon -s umt -d 1 > "$out/gpu.log" 2>&1 &
 monitor_pid=$!
 if (( ${#trial_args[@]} )); then
-    if [[ ${QK_MOTION:-1} == 1 ]]; then
-        if [[ -n ${QK_WRITER_NICE:-} ]]; then trial_args+=(--writer-nice "$QK_WRITER_NICE"); fi
-        trial_args+=(--motion --blender-pid "$blender_pid" --holds 28 --drop-every "${QK_DROP_EVERY:-4}")
+    if [[ -n ${QK_SNAPSHOT_PYTHON:-} ]]; then
+        snapshot_args=(--out "$out" --daemon "$camera_daemon" --progress "$out/ffmpeg.progress"
+                       --holds 28 --drop-every "${QK_DROP_EVERY:-4}")
+        if [[ -n ${QK_CAMERA_SSH:-} ]]; then
+            snapshot_args+=(--ssh "$QK_CAMERA_SSH" --host "${QK_SNAPSHOT_HOST:?missing controller address}")
+            if [[ -n ${QK_CAMERA_IDENTITY:-} ]]; then snapshot_args+=(--identity "$QK_CAMERA_IDENTITY"); fi
+        fi
+        "$QK_SNAPSHOT_PYTHON" scripts/snapshot_trial.py "${snapshot_args[@]}" &
+    else
+        if [[ ${QK_MOTION:-1} == 1 ]]; then
+            if [[ -n ${QK_WRITER_NICE:-} ]]; then trial_args+=(--writer-nice "$QK_WRITER_NICE"); fi
+            trial_args+=(--motion --blender-pid "$blender_pid" --holds 28 --drop-every "${QK_DROP_EVERY:-4}")
+        fi
+        python3 scripts/run_camera_trial.py "${trial_args[@]}" &
     fi
-    python3 scripts/run_camera_trial.py "${trial_args[@]}" &
     camera_pid=$!
 fi
 python3 - "$out" "$mode" <<'PY'
@@ -187,14 +197,19 @@ kill -0 "$blender_pid" || { echo "Renderer exited before trial verification" >&2
 
 if [[ -n "$camera_pid" ]]; then wait "$camera_pid"; fi
 
-if [[ -f "$out/motion-summary.json" ]]; then
+if [[ -f "$out/motion-summary.json" || -f "$out/snapshot-summary.json" ]]; then
     python3 - "$out" <<'PYTHON'
 import json, sys
 from pathlib import Path
 out = Path(sys.argv[1])
-motion = json.loads((out/"motion-summary.json").read_text())
 video = json.loads((out/"summary.json").read_text())
-covered = video["capture_start_ns"] <= motion["window_start_ns"] < motion["window_end_ns"] <= video["capture_end_ns"]
+if (out/"snapshot-summary.json").exists():
+    trial = json.loads((out/"snapshot-summary.json").read_text())
+    start, end = trial["first_intent_at_relay_ns"], trial["last_dispatch_ns"]
+else:
+    motion = json.loads((out/"motion-summary.json").read_text())
+    start, end = motion["window_start_ns"], motion["window_end_ns"]
+covered = video["capture_start_ns"] <= start < end <= video["capture_end_ns"]
 video["motion_block_within_capture_process"] = covered
 (out/"summary.json").write_text(json.dumps(video, indent=2)+"\n")
 if not covered:

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import runpy
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -42,7 +43,17 @@ errors = []
 
 def bridge():
     try:
-        run(args, producer)
+        if interpreter := os.environ.get("QK_SNAPSHOT_PYTHON"):
+            cmd = [interpreter, str(root/"scripts/snapshot_trial.py"), "--out", str(out),
+                   "--daemon", str(args.daemon), "--hid-fd", str(producer.fileno()),
+                   "--holds", str(args.holds), "--drop-every", str(args.drop_every)]
+            if host := os.environ.get("QK_SNAPSHOT_HOST"):
+                cmd += ["--host", host, "--ssh", os.environ["QK_CAMERA_SSH"]]
+                if identity := os.environ.get("QK_CAMERA_IDENTITY"):
+                    cmd += ["--identity", identity]
+            subprocess.run(cmd, pass_fds=(producer.fileno(),), check=True)
+        else:
+            run(args, producer)
     except Exception as exc:
         errors.append(exc)
 
@@ -57,6 +68,8 @@ while worker.is_alive():
 worker.join()
 if errors:
     raise errors[0]
+if os.environ.get("QK_SNAPSHOT_PYTHON"):
+    sys.exit(0)
 if motion:
     from motion_analysis import summarize
     summarize(out)

@@ -1,0 +1,21 @@
+{
+  "endpoint": "Blender event dispatch",
+  "path": "loopback",
+  "holds": 28,
+  "withheld": [
+    4,
+    8,
+    12,
+    16,
+    20,
+    24,
+    28
+  ],
+  "expected": 56,
+  "observed": 56,
+  "exact_order": true,
+  "snapshots": 6726,
+  "skipped_slots": 0,
+  "daemon_snapshots": 6726,
+  "passed": true
+}
